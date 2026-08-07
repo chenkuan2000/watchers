@@ -27,7 +27,7 @@ public class GuavaWatchers extends Watchers {
 
     @Override
     public Long getSize() {
-        return cacheConfig.getMaxSize();
+        return guavaCache.size();
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.chenkuan.watchers.cache;
 import com.chenkuan.watchers.Caffeine2WatchersBuilder;
 import com.chenkuan.watchers.Caffeine3WatchersBuilder;
 import com.chenkuan.watchers.Guava21WatchersBuilder;
+import com.chenkuan.watchers.Guava23WatchersBuilder;
 import com.chenkuan.watchers.cache.api.WatchersManager;
 import com.chenkuan.watchers.cache.aspect.WatchAspect;
 import com.chenkuan.watchers.cache.builder.creator.CaffeineCacheBuilder;
@@ -60,9 +61,19 @@ public class ComponentAutoConfiguration {
     @Order(1)
     @DependsOn("guavaCacheBuilder")
     @ConditionalOnClass(CacheBuilder.class)
+    @ConditionalOnBean(name = "feature21")
     @Bean("guavaWatchersBuilder")
     public Guava21WatchersBuilder guava21WatchersBuilder() {
         return new Guava21WatchersBuilder();
+    }
+
+    @Order(1)
+    @DependsOn("guavaCacheBuilder")
+    @ConditionalOnClass(CacheBuilder.class)
+    @ConditionalOnBean(name = "feature23")
+    @Bean("guavaWatchersBuilder")
+    public Guava23WatchersBuilder guava23WatchersBuilder() {
+        return new Guava23WatchersBuilder();
     }
 
     @Order(1)
@@ -79,7 +90,6 @@ public class ComponentAutoConfiguration {
     }
 
     @Order(1)
-    @DependsOn({"caffeineWatchersBuilder", "guavaWatchersBuilder"})
     @Bean("watchAspect")
     public WatchAspect watchAspect() {
         return new WatchAspect();

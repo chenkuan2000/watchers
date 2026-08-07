@@ -2,12 +2,10 @@ package com.chenkuan.watchers.cache.builder.creator;
 
 import com.chenkuan.watchers.CacheExampleBuilder;
 import com.chenkuan.watchers.CacheExampleBuilderFactory;
-import com.chenkuan.watchers.cache.cache.AbstractGuavaCacheProxy;
+import com.chenkuan.watchers.AbstractGuavaCacheProxy;
 import com.chenkuan.watchers.CacheConfig;
 import com.google.common.cache.CacheBuilder;
 import org.springframework.beans.factory.InitializingBean;
-
-import java.util.concurrent.TimeUnit;
 
 /**
  * @author chenkuan

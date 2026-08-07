@@ -1,3 +1,5 @@
 com.chenkuan.watchers.Feature3AutoConfiguration
 com.chenkuan.watchers.Feature2AutoConfiguration
+com.chenkuan.watchers.Feature21AutoConfiguration
+com.chenkuan.watchers.Feature23AutoConfiguration
 com.chenkuan.watchers.cache.ComponentAutoConfiguration

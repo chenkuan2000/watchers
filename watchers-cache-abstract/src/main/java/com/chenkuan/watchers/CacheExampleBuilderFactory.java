@@ -18,17 +18,12 @@ public class CacheExampleBuilderFactory {
     }
 
     public static Object get(Class<?> clazz) {
-
-//        CacheExampleBuilder builder = null;
-//        if (AbstractCaffeineCacheProxy.class.isAssignableFrom(clazz)){
-//            builder = EXAMPLE_BUILDER_MAP.get(AbstractCaffeineCacheProxy.class);
-//        }
-//
-//        if (AbstractGuavaCacheProxy.class.isAssignableFrom(clazz)){
-//            builder = EXAMPLE_BUILDER_MAP.get(AbstractGuavaCacheProxy.class);
-//        }
-
-        return EXAMPLE_BUILDER_MAP.get(clazz);
+        for (Map.Entry<Class<?>, Object> entry : EXAMPLE_BUILDER_MAP.entrySet()) {
+            if (entry.getKey().isAssignableFrom(clazz)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
 

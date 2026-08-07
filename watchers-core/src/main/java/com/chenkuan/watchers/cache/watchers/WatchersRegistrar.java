@@ -45,28 +45,61 @@ public class WatchersRegistrar implements ApplicationContextAware {
 
     private Object createCacheExample(Class<?> clazz, CacheConfig cacheConfig) {
         CacheExampleBuilder cacheExampleBuilder = (CacheExampleBuilder) CacheExampleBuilderFactory.get(clazz);
+        if (cacheExampleBuilder == null) {
+            throw new IllegalStateException("no CacheExampleBuilder for type: " + clazz);
+        }
         return cacheExampleBuilder.buildCache(cacheConfig);
     }
 
     public void replaceCache(String cacheName, CacheConfig cacheConfig) {
 
+        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        if (!beanFactory.containsBean(cacheName)) {
+            throw new IllegalArgumentException("cache bean not found: " + cacheName);
+        }
+
+        Class<?> clazz = applicationContext.getType(cacheName);
+        Object bean = beanFactory.getBean(cacheName);
+        if (!(bean instanceof AbstractCacheProxy)) {
+            throw new IllegalStateException("cache bean is not a watchers proxy: " + cacheName);
+        }
+
         if (existsWatchers(cacheName)) {
             removeWatchers(cacheName);
         }
 
-        Class<?> clazz = applicationContext.getType(cacheName);
-
         Object cache = createCacheExample(clazz, cacheConfig);
         createWatchers(cacheName, cache, cacheConfig, clazz);
 
-        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        AbstractCacheProxy cacheProxy = (AbstractCacheProxy) bean;
+        cacheProxy.replaceCache(cache);
+    }
 
-        if (beanFactory.containsBean(cacheName)) {
-            Object bean = beanFactory.getBean(cacheName);
-            AbstractCacheProxy cacheProxy = (AbstractCacheProxy) bean;
-            cacheProxy.replaceCache(cache);
+    /**
+     * 清空缓存全部条目
+     */
+    public void clearCache(String cacheName) {
+        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        if (!beanFactory.containsBean(cacheName)) {
+            throw new IllegalArgumentException("cache bean not found: " + cacheName);
         }
 
+        Object bean = beanFactory.getBean(cacheName);
+        if (invokeInvalidateAll(bean)) {
+            return;
+        }
+        throw new IllegalStateException("unsupported cache type, cannot clear: " + cacheName);
+    }
+
+    private boolean invokeInvalidateAll(Object bean) {
+        try {
+            bean.getClass().getMethod("invalidateAll").invoke(bean);
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to clear cache", e);
+        }
     }
 
 

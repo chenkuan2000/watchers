@@ -78,6 +78,12 @@
         </dependency>
 
         <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-guava23</artifactId>
+            <version>${version}</version>
+        </dependency>
+
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
             <scope>provided</scope>
@@ -129,8 +135,8 @@
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
-            <version>32.1.2-jre</version>
-            <scope>compile</scope>
+            <version>23.0</version>
+            <scope>provided</scope>
         </dependency>
 
     </dependencies>
