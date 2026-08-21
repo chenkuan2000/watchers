@@ -1,6 +1,7 @@
-package com.chenkuan.watchers;
+package com.chenkuan.watchers.watchers;
 
 
+import com.chenkuan.watchers.CacheConfig;
 import com.google.common.cache.Cache;
 
 /**

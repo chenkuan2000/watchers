@@ -1,4 +1,4 @@
-package com.chenkuan.watchers;
+package com.chenkuan.watchers.factory;
 
 
 import java.util.HashMap;

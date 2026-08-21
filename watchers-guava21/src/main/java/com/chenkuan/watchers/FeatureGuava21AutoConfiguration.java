@@ -15,14 +15,14 @@ import org.springframework.core.annotation.Order;
 
 
 @Configuration
-public class Feature21AutoConfiguration {
+public class FeatureGuava21AutoConfiguration {
 
     @Order(1)
     @ConditionalOnClass(CacheBuilder.class)
     @ConditionalOnMissingClass("com.google.common.util.concurrent.FluentFuture")
-    @Bean("feature21")
-    public Feature21 feature21() {
-        return new Feature21();
+    @Bean("featureGuava21")
+    public featureGuava21 featureGuava21() {
+        return new featureGuava21();
     }
 
 }

@@ -1,6 +1,6 @@
 org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
-  com.chenkuan.watchers.Feature2AutoConfiguration,\
-  com.chenkuan.watchers.Feature3AutoConfiguration,\
-  com.chenkuan.watchers.Feature21AutoConfiguration,\
-  com.chenkuan.watchers.Feature23AutoConfiguration,\
+  com.chenkuan.watchers.FeatureCaffeine2AutoConfiguration,\
+  com.chenkuan.watchers.FeatureCaffeine3AutoConfiguration,\
+  com.chenkuan.watchers.FeatureGuava21AutoConfiguration,\
+  com.chenkuan.watchers.FeatureGuava23AutoConfiguration,\
   com.chenkuan.watchers.cache.ComponentAutoConfiguration

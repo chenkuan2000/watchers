@@ -4,10 +4,10 @@ import com.chenkuan.watchers.Caffeine2WatchersBuilder;
 import com.chenkuan.watchers.Caffeine3WatchersBuilder;
 import com.chenkuan.watchers.Guava21WatchersBuilder;
 import com.chenkuan.watchers.Guava23WatchersBuilder;
-import com.chenkuan.watchers.cache.api.WatchersManager;
+import com.chenkuan.watchers.cache.client.WatchersManager;
 import com.chenkuan.watchers.cache.aspect.WatchAspect;
-import com.chenkuan.watchers.cache.builder.creator.CaffeineCacheBuilder;
-import com.chenkuan.watchers.cache.builder.creator.GuavaCacheBuilder;
+import com.chenkuan.watchers.cache.builder.CaffeineCacheBuilder;
+import com.chenkuan.watchers.cache.builder.GuavaCacheBuilder;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.common.cache.CacheBuilder;
@@ -36,7 +36,7 @@ public class ComponentAutoConfiguration {
     @Order(1)
     @DependsOn("caffeineCacheBuilder")
     @ConditionalOnClass(Caffeine.class)
-    @ConditionalOnBean(name = "feature2")
+    @ConditionalOnBean(name = "FeatureCaffeine2")
     @Bean("caffeineWatchersBuilder")
     public Caffeine2WatchersBuilder caffeine2WatchersBuilder() {
         return new Caffeine2WatchersBuilder();
@@ -45,7 +45,7 @@ public class ComponentAutoConfiguration {
     @Order(1)
     @DependsOn("caffeineCacheBuilder")
     @ConditionalOnClass(Caffeine.class)
-    @ConditionalOnBean(name = "feature3")
+    @ConditionalOnBean(name = "FeatureCaffeine3")
     @Bean("caffeineWatchersBuilder")
     public Caffeine3WatchersBuilder caffeine3WatchersBuilder() {
         return new Caffeine3WatchersBuilder();
@@ -61,7 +61,7 @@ public class ComponentAutoConfiguration {
     @Order(1)
     @DependsOn("guavaCacheBuilder")
     @ConditionalOnClass(CacheBuilder.class)
-    @ConditionalOnBean(name = "feature21")
+    @ConditionalOnBean(name = "featureGuava21")
     @Bean("guavaWatchersBuilder")
     public Guava21WatchersBuilder guava21WatchersBuilder() {
         return new Guava21WatchersBuilder();
@@ -70,7 +70,7 @@ public class ComponentAutoConfiguration {
     @Order(1)
     @DependsOn("guavaCacheBuilder")
     @ConditionalOnClass(CacheBuilder.class)
-    @ConditionalOnBean(name = "feature23")
+    @ConditionalOnBean(name = "featureGuava23")
     @Bean("guavaWatchersBuilder")
     public Guava23WatchersBuilder guava23WatchersBuilder() {
         return new Guava23WatchersBuilder();

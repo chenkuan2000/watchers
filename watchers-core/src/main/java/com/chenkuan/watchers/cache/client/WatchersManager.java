@@ -1,7 +1,7 @@
-package com.chenkuan.watchers.cache.api;
+package com.chenkuan.watchers.cache.client;
 
 import com.chenkuan.watchers.CacheConfig;
-import com.chenkuan.watchers.Watchers;
+import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 
 import java.util.ArrayList;

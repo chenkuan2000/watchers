@@ -15,13 +15,13 @@ import org.springframework.core.annotation.Order;
 
 
 @Configuration
-public class Feature23AutoConfiguration {
+public class FeatureGuava23AutoConfiguration {
 
     @Order(1)
     @ConditionalOnClass({CacheBuilder.class, FluentFuture.class})
-    @Bean("feature23")
-    public Feature23 feature23() {
-        return new Feature23();
+    @Bean("featureGuava23")
+    public featureGuava23 featureGuava23() {
+        return new featureGuava23();
     }
 
 }

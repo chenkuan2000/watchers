@@ -13,13 +13,13 @@ import org.springframework.core.annotation.Order;
 
 
 @Configuration
-public class Feature3AutoConfiguration {
+public class FeatureCaffeine3AutoConfiguration {
 
     @Order(1)
     @ConditionalOnClass({Caffeine.class, Policy.FixedRefresh.class})
-    @Bean("feature3")
-    public Feature3 feature2() {
-        return new Feature3();
+    @Bean("FeatureCaffeine3")
+    public FeatureCaffeine3 FeatureCaffeine2() {
+        return new FeatureCaffeine3();
     }
 
 }

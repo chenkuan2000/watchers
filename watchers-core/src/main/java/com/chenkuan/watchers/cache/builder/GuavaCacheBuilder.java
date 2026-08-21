@@ -1,7 +1,7 @@
-package com.chenkuan.watchers.cache.builder.creator;
+package com.chenkuan.watchers.cache.builder;
 
-import com.chenkuan.watchers.CacheExampleBuilder;
-import com.chenkuan.watchers.CacheExampleBuilderFactory;
+import com.chenkuan.watchers.builder.CacheExampleBuilder;
+import com.chenkuan.watchers.factory.CacheExampleBuilderFactory;
 import com.chenkuan.watchers.AbstractGuavaCacheProxy;
 import com.chenkuan.watchers.CacheConfig;
 import com.google.common.cache.CacheBuilder;

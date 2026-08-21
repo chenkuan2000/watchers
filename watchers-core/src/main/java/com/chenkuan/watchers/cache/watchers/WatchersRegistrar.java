@@ -2,9 +2,15 @@ package com.chenkuan.watchers.cache.watchers;
 
 
 import com.chenkuan.watchers.CacheConfig;
-import com.chenkuan.watchers.*;
 
 
+import com.chenkuan.watchers.builder.CacheExampleBuilder;
+import com.chenkuan.watchers.builder.WatchersBuilder;
+import com.chenkuan.watchers.AbstractCacheProxy;
+import com.chenkuan.watchers.watchers.Watchers;
+import com.chenkuan.watchers.factory.CacheExampleBuilderFactory;
+import com.chenkuan.watchers.factory.WatchersBuilderFactory;
+import com.chenkuan.watchers.factory.WatchersFactory;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;

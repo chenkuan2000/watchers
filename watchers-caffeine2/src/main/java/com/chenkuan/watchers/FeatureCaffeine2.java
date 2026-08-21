@@ -4,5 +4,5 @@ package com.chenkuan.watchers;
  * @author chenkuan
  **/
 
-public class Feature2 {
+public class FeatureCaffeine2 {
 }

@@ -1,4 +1,6 @@
-package com.chenkuan.watchers;
+package com.chenkuan.watchers.builder;
+
+import com.chenkuan.watchers.CacheConfig;
 
 /**
  * @author chenkuan
