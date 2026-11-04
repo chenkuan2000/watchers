@@ -9,9 +9,11 @@ import com.chenkuan.watchers.cache.aspect.WatchAspect;
 import com.chenkuan.watchers.cache.builder.CaffeineCacheBuilder;
 import com.chenkuan.watchers.cache.builder.GuavaCacheBuilder;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
+import com.chenkuan.watchers.copy.CacheSyncService;
+import com.chenkuan.watchers.copy.task.TaskManager;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.google.common.cache.CacheBuilder;
-import org.junit.jupiter.api.Order;
+import org.springframework.core.annotation.Order;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
@@ -77,10 +79,25 @@ public class ComponentAutoConfiguration {
     }
 
     @Order(1)
-    @DependsOn("watchersRegistrar")
+    @Bean("taskManager")
+    public TaskManager taskManager() {
+        return new TaskManager();
+    }
+
+    @Order(1)
+    @DependsOn({"watchersRegistrar", "taskManager"})
+    @Bean("cacheSyncService")
+    public CacheSyncService cacheSyncService(WatchersRegistrar watchersRegistrar,
+                                             TaskManager taskManager) {
+        return new CacheSyncService(watchersRegistrar, taskManager);
+    }
+
+    @Order(1)
+    @DependsOn({"watchersRegistrar", "cacheSyncService"})
     @Bean("watchersManager")
-    public WatchersManager watchersManager(WatchersRegistrar watchersRegistrar) {
-        return new WatchersManager(watchersRegistrar);
+    public WatchersManager watchersManager(WatchersRegistrar watchersRegistrar,
+                                           CacheSyncService cacheSyncService) {
+        return new WatchersManager(watchersRegistrar, cacheSyncService);
     }
 
     @Order(1)

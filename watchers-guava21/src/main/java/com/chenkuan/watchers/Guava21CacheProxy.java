@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutionException;
 
 public class Guava21CacheProxy extends AbstractGuavaCacheProxy {
 
-    private Cache<Object, Object> cache;
+    private volatile Cache<Object, Object> cache;
 
     @SuppressWarnings("unchecked")
     public Guava21CacheProxy(Cache<?, ?> cache) {
@@ -36,13 +36,27 @@ public class Guava21CacheProxy extends AbstractGuavaCacheProxy {
     }
 
     @Override
+    public Object getExample() {
+        return cache;
+    }
+
+    @Override
     public Object getIfPresent(Object key) {
         return cache.getIfPresent(key);
     }
 
     @Override
     public Object get(Object key, Callable<?> loader) throws ExecutionException {
-        return cache.get(key, loader);
+        if (!sync) {
+            return cache.get(key, loader);
+        }
+        return cache.get(key, () -> {
+            Object value = loader.call();
+            if (value != null) {
+                mirrorPut(key, value);
+            }
+            return value;
+        });
     }
 
     @Override
@@ -52,27 +66,52 @@ public class Guava21CacheProxy extends AbstractGuavaCacheProxy {
 
     @Override
     public void put(Object key, Object value) {
-        cache.put(key, value);
+        runWrite(() -> {
+            cache.put(key, value);
+            if (this.sync) {
+                mirrorPut(key, value);
+            }
+        });
     }
 
     @Override
     public void putAll(Map<?, ?> m) {
-        cache.putAll(m);
+        runWrite(() -> {
+            cache.putAll(m);
+            if (this.sync) {
+                mirrorPutAll(m);
+            }
+        });
     }
 
     @Override
     public void invalidate(Object key) {
-        cache.invalidate(key);
+        runWrite(() -> {
+            cache.invalidate(key);
+            if (this.sync) {
+                mirrorInvalidate(key);
+            }
+        });
     }
 
     @Override
     public void invalidateAll(Iterable<?> keys) {
-        cache.invalidateAll(keys);
+        runWrite(() -> {
+            cache.invalidateAll(keys);
+            if (this.sync) {
+                mirrorInvalidateAll(keys);
+            }
+        });
     }
 
     @Override
     public void invalidateAll() {
-        cache.invalidateAll();
+        runWrite(() -> {
+            cache.invalidateAll();
+            if (this.sync) {
+                mirrorInvalidateAll();
+            }
+        });
     }
 
     @Override
@@ -87,7 +126,7 @@ public class Guava21CacheProxy extends AbstractGuavaCacheProxy {
 
     @Override
     public ConcurrentMap<Object, Object> asMap() {
-        return cache.asMap();
+        return asMapView(cache.asMap());
     }
 
     @Override

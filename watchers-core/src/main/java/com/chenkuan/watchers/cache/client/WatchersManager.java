@@ -1,9 +1,20 @@
 package com.chenkuan.watchers.cache.client;
 
 import com.chenkuan.watchers.CacheConfig;
+import com.chenkuan.watchers.CacheSnapshot;
+import com.chenkuan.watchers.CacheStatsSnapshot;
+import com.chenkuan.watchers.copy.CacheSyncMode;
+import com.chenkuan.watchers.copy.CacheSyncService;
+import com.chenkuan.watchers.copy.task.SyncTask;
+import com.chenkuan.watchers.copy.task.TaskManager;
+import com.chenkuan.watchers.watchers.CaffeineWatchers;
+import com.chenkuan.watchers.watchers.GuavaWatchers;
 import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
+import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -22,23 +33,46 @@ import java.util.stream.Collectors;
 public class WatchersManager {
 
     private final WatchersRegistrar watchersRegistrar;
+    private final CacheSyncService cacheSyncService;
 
     public WatchersManager(WatchersRegistrar watchersRegistrar) {
+        this(watchersRegistrar, new CacheSyncService(watchersRegistrar, new TaskManager()));
+    }
+
+    public WatchersManager(WatchersRegistrar watchersRegistrar, CacheSyncService cacheSyncService) {
         this.watchersRegistrar = watchersRegistrar;
+        this.cacheSyncService = cacheSyncService;
     }
 
     /**
-     * 获取单个缓存的配置（监控面板）
+     * 获取单个缓存监控快照
      */
-    public CacheConfig getDashboard(String cacheName) {
-        return getConfig(cacheName);
+    public CacheSnapshot getDashboard(String cacheName) {
+        return getSnapshot(cacheName);
     }
 
     /**
-     * 获取全部缓存配置（监控面板）
+     * 获取全部缓存监控快照
      */
-    public List<CacheConfig> getDashboard() {
-        return listConfigs();
+    public List<CacheSnapshot> getDashboard() {
+        return listSnapshots();
+    }
+
+    /**
+     * 获取单个缓存监控快照
+     */
+    public CacheSnapshot getSnapshot(String cacheName) {
+        Watchers watchers = requireWatchers(cacheName);
+        return toSnapshot(watchers);
+    }
+
+    /**
+     * 获取全部缓存监控快照
+     */
+    public List<CacheSnapshot> listSnapshots() {
+        return getWatchers().values().stream()
+                .map(this::toSnapshot)
+                .collect(Collectors.toList());
     }
 
     /**
@@ -76,6 +110,33 @@ public class WatchersManager {
     }
 
     /**
+     * 获取单个缓存统计；未开启 recordStats 时可能为空快照或全 0
+     */
+    public CacheStatsSnapshot getStats(String cacheName) {
+        requireWatchers(cacheName);
+        return watchersRegistrar.getStats(cacheName);
+    }
+
+    /**
+     * 获取全部缓存统计，key 为缓存名
+     */
+    public Map<String, CacheStatsSnapshot> getStats() {
+        Map<String, CacheStatsSnapshot> stats = new LinkedHashMap<>();
+        for (String cacheName : listCacheNames()) {
+            stats.put(cacheName, watchersRegistrar.getStats(cacheName));
+        }
+        return Collections.unmodifiableMap(stats);
+    }
+
+
+    /**
+     * 缓存实现类型：CAFFEINE / GUAVA / UNKNOWN
+     */
+    public String getCacheKind(String cacheName) {
+        return resolveCacheKind(requireWatchers(cacheName));
+    }
+
+    /**
      * 列出全部已监控缓存名
      */
     public Set<String> listCacheNames() {
@@ -107,19 +168,67 @@ public class WatchersManager {
      * 按新配置热替换缓存实例
      */
     public void replaceCache(String cacheName, CacheConfig cacheConfig) {
-        Objects.requireNonNull(cacheName, "cacheName must not be null");
-        Objects.requireNonNull(cacheConfig, "cacheConfig must not be null");
-        if (!existsWatchers(cacheName)) {
-            throw new IllegalArgumentException("cache not watched: " + cacheName);
+        if (StringUtils.isEmpty(cacheName)){
+            throw new IllegalArgumentException("cacheName不能为空!");
         }
+        if (ObjectUtils.isEmpty(cacheConfig)){
+            throw new IllegalArgumentException("cacheConfig不能为空!");
+        }
+        if (!existsWatchers(cacheName)) {
+            throw new IllegalArgumentException("cacheName不存在! " + cacheName);
+        }
+
         if (cacheConfig.getCacheName() == null || cacheConfig.getCacheName().isEmpty()) {
             cacheConfig.setCacheName(cacheName);
         }
+
         watchersRegistrar.replaceCache(cacheName, cacheConfig);
     }
 
     /**
-     * 清空指定缓存中的全部条目（不卸载监控）
+     * 替换缓存
+     */
+    public SyncTask cacheReplace(String cacheName,
+                                 CacheConfig newCacheConfig,
+                                 CacheSyncMode mode,
+                                 Duration syncWindow) {
+        if (!existsWatchers(cacheName)) {
+            throw new IllegalArgumentException("缓存不存在" + cacheName);
+        }
+        if (newCacheConfig.getCacheName() == null || newCacheConfig.getCacheName().isEmpty()) {
+            newCacheConfig.setCacheName(cacheName);
+        }
+        return cacheSyncService.syncReplace(cacheName, newCacheConfig, mode, syncWindow);
+    }
+
+    /**
+     * 强制关闭指定缓存同步
+     */
+    public void stopSync(String cacheName) {
+        if (!existsWatchers(cacheName)) {
+            throw new IllegalArgumentException("缓存不存在" + cacheName);
+        }
+        watchersRegistrar.getCacheProxy(cacheName).stopSync();
+    }
+
+    /**
+     * 按 key 失效
+     */
+    public void invalidate(String cacheName, Object key) {
+        requireWatchers(cacheName);
+        watchersRegistrar.invalidate(cacheName, key);
+    }
+
+    /**
+     * 按 key 失效，批量
+     */
+    public void invalidateAll(String cacheName, Iterable<?> keys) {
+        requireWatchers(cacheName);
+        watchersRegistrar.invalidateAll(cacheName, keys);
+    }
+
+    /**
+     * 清空缓存
      */
     public void clearCache(String cacheName) {
         Objects.requireNonNull(cacheName, "cacheName must not be null");
@@ -130,7 +239,7 @@ public class WatchersManager {
     }
 
     /**
-     * 清空全部已监控缓存中的条目（不卸载监控）
+     * 清空全部缓存
      */
     public void clearAll() {
         for (String cacheName : new ArrayList<>(listCacheNames())) {
@@ -139,11 +248,37 @@ public class WatchersManager {
     }
 
     /**
-     * 移除指定缓存的监控（不销毁 Spring Bean）
+     * 清空过期缓存
+     */
+    public void cleanUp(String cacheName) {
+        requireWatchers(cacheName);
+        watchersRegistrar.cleanUp(cacheName);
+    }
+
+    /**
+     * 清空过期缓存，批量
+     */
+    public void cleanUpAll() {
+        for (String cacheName : new ArrayList<>(listCacheNames())) {
+            watchersRegistrar.cleanUp(cacheName);
+        }
+    }
+
+    /**
+     * 移除缓存监控
      */
     public void removeWatchers(String cacheName) {
         Objects.requireNonNull(cacheName, "cacheName must not be null");
         watchersRegistrar.removeWatchers(cacheName);
+    }
+
+    /**
+     * 移除缓存监控，批量
+     */
+    public void removeAllWatchers() {
+        for (String cacheName : new ArrayList<>(listCacheNames())) {
+            watchersRegistrar.removeWatchers(cacheName);
+        }
     }
 
     /**
@@ -160,6 +295,32 @@ public class WatchersManager {
             throw new IllegalArgumentException("cache not watched: " + cacheName);
         }
         return watchers;
+    }
+
+    private CacheSnapshot toSnapshot(Watchers watchers) {
+        String cacheName = watchers.getName();
+        CacheStatsSnapshot stats = null;
+        try {
+            stats = watchersRegistrar.getStats(cacheName);
+        } catch (RuntimeException ignored) {
+        }
+        return new CacheSnapshot(
+                cacheName,
+                resolveCacheKind(watchers),
+                watchers.getSize(),
+                watchers.getConfig(),
+                stats
+        );
+    }
+
+    private static String resolveCacheKind(Watchers watchers) {
+        if (watchers instanceof CaffeineWatchers) {
+            return "caffeine";
+        }
+        if (watchers instanceof GuavaWatchers) {
+            return "guava";
+        }
+        return "null";
     }
 
 }

@@ -7,6 +7,8 @@ import com.chenkuan.watchers.CacheConfig;
 import com.google.common.cache.CacheBuilder;
 import org.springframework.beans.factory.InitializingBean;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * @author chenkuan
  **/
@@ -20,13 +22,20 @@ public class GuavaCacheBuilder implements CacheExampleBuilder, InitializingBean 
 
     @Override
     public Object buildCache(CacheConfig cacheConfig) {
-        return CacheBuilder.newBuilder()
-                // 设置写入后过期时间
-                // 设置初始容量
-                .initialCapacity(cacheConfig.getInitializeSize())
-                // 设置缓存的最大条目数
-                .maximumSize(cacheConfig.getMaxSize())
-                .build();
+        CacheBuilder<Object, Object> builder = CacheBuilder.newBuilder();
+        if (cacheConfig.getInitializeSize() != null) {
+            builder.initialCapacity(cacheConfig.getInitializeSize());
+        }
+        if (cacheConfig.getMaxSize() != null) {
+            builder.maximumSize(cacheConfig.getMaxSize());
+        }
+        if (cacheConfig.getExpireAfterAccess() != null) {
+            builder.expireAfterAccess(cacheConfig.getExpireAfterAccess().toNanos(), TimeUnit.NANOSECONDS);
+        }
+        if (cacheConfig.getExpireAfterWrite() != null) {
+            builder.expireAfterWrite(cacheConfig.getExpireAfterWrite().toNanos(), TimeUnit.NANOSECONDS);
+        }
+        return builder.recordStats().build();
     }
 
 }

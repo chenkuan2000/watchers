@@ -15,9 +15,9 @@ import java.util.function.Function;
  * @author chenkuan
  */
 
-public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements Cache<Object, Object>{
+public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements Cache<Object, Object> {
 
-    private Cache<Object, Object> cache;
+    private volatile Cache<Object, Object> cache;
 
     @SuppressWarnings("unchecked")
     public Caffeine2CacheProxy(Cache<?, ?> cache) {
@@ -30,6 +30,10 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
         this.cache = (Cache<Object, Object>) newCache;
     }
 
+    @Override
+    public Object getExample() {
+        return cache;
+    }
 
     @Override
     public @Nullable Object getIfPresent(@NonNull Object key) {
@@ -38,7 +42,16 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public @Nullable Object get(@NonNull Object key, @NonNull Function<? super Object, ?> mappingFunction) {
-        return cache.get(key, mappingFunction);
+        if (!sync) {
+            return cache.get(key, mappingFunction);
+        }
+        return cache.get(key, k -> {
+            Object value = mappingFunction.apply(k);
+            if (value != null) {
+                mirrorPut(k, value);
+            }
+            return value;
+        });
     }
 
     @Override
@@ -48,27 +61,52 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public void put(@NonNull Object key, @NonNull Object value) {
-        cache.put(key, value);
+        runWrite(() -> {
+            cache.put(key, value);
+            if (this.sync) {
+                mirrorPut(key, value);
+            }
+        });
     }
 
     @Override
     public void putAll(@NonNull Map<?, ?> map) {
-        cache.putAll(map);
+        runWrite(() -> {
+            cache.putAll(map);
+            if (this.sync) {
+                mirrorPutAll(map);
+            }
+        });
     }
 
     @Override
     public void invalidate(@NonNull Object key) {
-        cache.invalidate(key);
+        runWrite(() -> {
+            cache.invalidate(key);
+            if (this.sync) {
+                mirrorInvalidate(key);
+            }
+        });
     }
 
     @Override
     public void invalidateAll(@NonNull Iterable<?> keys) {
-        cache.invalidateAll(keys);
+        runWrite(() -> {
+            cache.invalidateAll(keys);
+            if (this.sync) {
+                mirrorInvalidateAll(keys);
+            }
+        });
     }
 
     @Override
     public void invalidateAll() {
-        cache.invalidateAll();
+        runWrite(() -> {
+            cache.invalidateAll();
+            if (this.sync) {
+                mirrorInvalidateAll();
+            }
+        });
     }
 
     @Override
@@ -83,7 +121,7 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public @NonNull ConcurrentMap<@NonNull Object, @NonNull Object> asMap() {
-        return cache.asMap();
+        return asMapView(cache.asMap());
     }
 
     @Override
@@ -100,6 +138,3 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
         return cache;
     }
 }
-
-
-

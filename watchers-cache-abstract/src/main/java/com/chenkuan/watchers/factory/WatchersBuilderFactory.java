@@ -1,7 +1,7 @@
 package com.chenkuan.watchers.factory;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author chenkuan
@@ -9,7 +9,7 @@ import java.util.Map;
 
 public class WatchersBuilderFactory {
 
-    private static final Map<Class<?>, Object> CREATOR_MAP = new HashMap<>();
+    private static final Map<Class<?>, Object> CREATOR_MAP = new ConcurrentHashMap<>();
 
     public static void register(Class<?> clazz, Object creator){
         CREATOR_MAP.put(clazz,creator);

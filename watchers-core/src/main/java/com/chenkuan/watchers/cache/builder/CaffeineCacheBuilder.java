@@ -20,12 +20,20 @@ public class CaffeineCacheBuilder implements CacheExampleBuilder, InitializingBe
 
     @Override
     public Object buildCache(CacheConfig cacheConfig) {
-        return Caffeine.newBuilder()
-                .initialCapacity(cacheConfig.getInitializeSize())
-                .maximumSize(cacheConfig.getMaxSize())
-                .expireAfterAccess(cacheConfig.getExpireAfterAccess())
-                .expireAfterWrite(cacheConfig.getExpireAfterWrite())
-                .build();
+        Caffeine<Object, Object> builder = Caffeine.newBuilder();
+        if (cacheConfig.getInitializeSize() != null) {
+            builder.initialCapacity(cacheConfig.getInitializeSize());
+        }
+        if (cacheConfig.getMaxSize() != null) {
+            builder.maximumSize(cacheConfig.getMaxSize());
+        }
+        if (cacheConfig.getExpireAfterAccess() != null) {
+            builder.expireAfterAccess(cacheConfig.getExpireAfterAccess());
+        }
+        if (cacheConfig.getExpireAfterWrite() != null) {
+            builder.expireAfterWrite(cacheConfig.getExpireAfterWrite());
+        }
+        return builder.recordStats().build();
     }
 
 }

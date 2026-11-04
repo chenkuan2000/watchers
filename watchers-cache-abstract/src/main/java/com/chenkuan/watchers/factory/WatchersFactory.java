@@ -3,8 +3,8 @@ package com.chenkuan.watchers.factory;
 
 import com.chenkuan.watchers.watchers.Watchers;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author chenkuan
@@ -13,7 +13,7 @@ import java.util.Map;
 
 public class WatchersFactory {
 
-    private static final Map<String, Watchers> CACHE_WATCHERS_MAP = new HashMap<>();
+    private static final Map<String, Watchers> CACHE_WATCHERS_MAP = new ConcurrentHashMap<>();
 
     public static void registerCacheWatchers(String cacheName, Watchers watchers) {
         CACHE_WATCHERS_MAP.put(cacheName, watchers);

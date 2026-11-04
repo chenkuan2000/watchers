@@ -2,8 +2,7 @@ package com.chenkuan.watchers.cache.watchers;
 
 
 import com.chenkuan.watchers.CacheConfig;
-
-
+import com.chenkuan.watchers.CacheStatsSnapshot;
 import com.chenkuan.watchers.builder.CacheExampleBuilder;
 import com.chenkuan.watchers.builder.WatchersBuilder;
 import com.chenkuan.watchers.AbstractCacheProxy;
@@ -16,8 +15,9 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
-
+import java.lang.reflect.Method;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * @author chenkuan
@@ -49,65 +49,179 @@ public class WatchersRegistrar implements ApplicationContextAware {
         WatchersFactory.registerCacheWatchers(beanName, watchers);
     }
 
-    private Object createCacheExample(Class<?> clazz, CacheConfig cacheConfig) {
+
+    public AbstractCacheProxy getCacheProxy(String cacheName) {
+        Object bean = requireCacheBean(cacheName);
+        if (!(bean instanceof AbstractCacheProxy)) {
+            throw new IllegalStateException("cache bean is not a watchers proxy: " + cacheName);
+        }
+        return (AbstractCacheProxy) bean;
+    }
+
+    /**
+     * 拷贝出一个相同配置的新缓存，此处可以改成由前端构造传入，目前这样实现更安全
+     */
+    public Object createCacheInstance(String cacheName, CacheConfig cacheConfig) {
+        Class<?> clazz = applicationContext.getType(cacheName);
+        if (clazz == null) {
+            throw new IllegalArgumentException("缓存不存在" + cacheName);
+        }
         CacheExampleBuilder cacheExampleBuilder = (CacheExampleBuilder) CacheExampleBuilderFactory.get(clazz);
         if (cacheExampleBuilder == null) {
-            throw new IllegalStateException("no CacheExampleBuilder for type: " + clazz);
+            throw new IllegalArgumentException("缓存不存在" + cacheName);
         }
         return cacheExampleBuilder.buildCache(cacheConfig);
     }
 
-    public void replaceCache(String cacheName, CacheConfig cacheConfig) {
-
-        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
-        if (!beanFactory.containsBean(cacheName)) {
-            throw new IllegalArgumentException("cache bean not found: " + cacheName);
-        }
-
+    public void replaceCache(String cacheName, CacheConfig cacheConfig, Object newCache) {
+        AbstractCacheProxy cacheProxy = getCacheProxy(cacheName);
         Class<?> clazz = applicationContext.getType(cacheName);
-        Object bean = beanFactory.getBean(cacheName);
-        if (!(bean instanceof AbstractCacheProxy)) {
-            throw new IllegalStateException("cache bean is not a watchers proxy: " + cacheName);
-        }
 
         if (existsWatchers(cacheName)) {
             removeWatchers(cacheName);
         }
+        createWatchers(cacheName, newCache, cacheConfig, clazz);
+        cacheProxy.replaceCache(newCache);
+    }
 
-        Object cache = createCacheExample(clazz, cacheConfig);
-        createWatchers(cacheName, cache, cacheConfig, clazz);
-
-        AbstractCacheProxy cacheProxy = (AbstractCacheProxy) bean;
-        cacheProxy.replaceCache(cache);
+    public void replaceCache(String cacheName, CacheConfig cacheConfig) {
+        Object newCache = createCacheInstance(cacheName, cacheConfig);
+        replaceCache(cacheName, cacheConfig, newCache);
     }
 
     /**
-     * 清空缓存全部条目
+     * 清空缓存
      */
     public void clearCache(String cacheName) {
-        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
-        if (!beanFactory.containsBean(cacheName)) {
-            throw new IllegalArgumentException("cache bean not found: " + cacheName);
-        }
-
-        Object bean = beanFactory.getBean(cacheName);
-        if (invokeInvalidateAll(bean)) {
+        Object bean = requireCacheBean(cacheName);
+        if (invokeNoArg(bean, "invalidateAll")) {
             return;
         }
         throw new IllegalStateException("unsupported cache type, cannot clear: " + cacheName);
     }
 
-    private boolean invokeInvalidateAll(Object bean) {
+    /**
+     * 按 key 失效
+     */
+    public void invalidate(String cacheName, Object key) {
+        Objects.requireNonNull(key, "key must not be null");
+        Object bean = requireCacheBean(cacheName);
         try {
-            bean.getClass().getMethod("invalidateAll").invoke(bean);
+            bean.getClass().getMethod("invalidate", Object.class).invoke(bean, key);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("unsupported cache type, cannot invalidate: " + cacheName, e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to invalidate cache key", e);
+        }
+    }
+
+    /**
+     * 按多个 key 失效
+     */
+    public void invalidateAll(String cacheName, Iterable<?> keys) {
+        Objects.requireNonNull(keys, "keys must not be null");
+        Object bean = requireCacheBean(cacheName);
+        try {
+            bean.getClass().getMethod("invalidateAll", Iterable.class).invoke(bean, keys);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("unsupported cache type, cannot invalidateAll: " + cacheName, e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to invalidate cache keys", e);
+        }
+    }
+
+    /**
+     * 清理过期缓存
+     */
+    public void cleanUp(String cacheName) {
+        Object bean = requireCacheBean(cacheName);
+        if (invokeNoArg(bean, "cleanUp")) {
+            return;
+        }
+        throw new IllegalStateException("unsupported cache type, cannot cleanUp: " + cacheName);
+    }
+
+    /**
+     * 读统计配置
+     */
+    public CacheStatsSnapshot getStats(String cacheName) {
+        Object bean = requireCacheBean(cacheName);
+        Object rawStats;
+        try {
+            Method statsMethod = bean.getClass().getMethod("stats");
+            rawStats = statsMethod.invoke(bean);
+        } catch (NoSuchMethodException e) {
+            return null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to read cache stats: " + cacheName, e);
+        }
+        if (rawStats == null) {
+            return null;
+        }
+        return toStatsSnapshot(rawStats);
+    }
+
+    private Object requireCacheBean(String cacheName) {
+        DefaultListableBeanFactory beanFactory = (DefaultListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
+        if (!beanFactory.containsBean(cacheName)) {
+            throw new IllegalArgumentException("cache bean not found: " + cacheName);
+        }
+        return beanFactory.getBean(cacheName);
+    }
+
+    private boolean invokeNoArg(Object bean, String methodName) {
+        try {
+            bean.getClass().getMethod(methodName).invoke(bean);
             return true;
         } catch (NoSuchMethodException e) {
             return false;
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("failed to clear cache", e);
+            throw new IllegalStateException("failed to invoke " + methodName, e);
         }
     }
 
+    private static CacheStatsSnapshot toStatsSnapshot(Object rawStats) {
+        try {
+            long hitCount = invokeLong(rawStats, "hitCount");
+            long missCount = invokeLong(rawStats, "missCount");
+            long loadSuccessCount = invokeLong(rawStats, "loadSuccessCount");
+            long loadFailureCount = invokeLong(rawStats, "loadFailureCount");
+            long totalLoadTime = invokeLong(rawStats, "totalLoadTime");
+            long evictionCount = invokeLong(rawStats, "evictionCount");
+            double hitRate = invokeDouble(rawStats, "hitRate");
+            double missRate = invokeDouble(rawStats, "missRate");
+            long requestCount = invokeLongOptional(rawStats, "requestCount", hitCount + missCount);
+            return new CacheStatsSnapshot(
+                    hitCount,
+                    missCount,
+                    loadSuccessCount,
+                    loadFailureCount,
+                    totalLoadTime,
+                    evictionCount,
+                    hitRate,
+                    missRate,
+                    requestCount
+            );
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to map cache stats", e);
+        }
+    }
+
+    private static long invokeLong(Object target, String methodName) throws ReflectiveOperationException {
+        return ((Number) target.getClass().getMethod(methodName).invoke(target)).longValue();
+    }
+
+    private static double invokeDouble(Object target, String methodName) throws ReflectiveOperationException {
+        return ((Number) target.getClass().getMethod(methodName).invoke(target)).doubleValue();
+    }
+
+    private static long invokeLongOptional(Object target, String methodName, long fallback) {
+        try {
+            return invokeLong(target, methodName);
+        } catch (ReflectiveOperationException e) {
+            return fallback;
+        }
+    }
 
     /**
      * 移除CacheWatchers

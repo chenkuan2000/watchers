@@ -23,6 +23,13 @@ public class Guava21WatchersBuilder implements GuavaWatchersBuilder, Initializin
 
         Cache<?, ?> cache = (Cache<?, ?>) cacheBean;
 
+        if (cacheConfig == null) {
+            cacheConfig = CacheConfig.builder()
+                    .cacheName(beanName)
+                    .initializeSize((int) Math.min(cache.size(), Integer.MAX_VALUE))
+                    .build();
+        }
+
         return new GuavaWatchers(beanName, cache, cacheConfig);
     }
 }

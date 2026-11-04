@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements Cache<Object, Object>{
 
-    private Cache<Object, Object> cache;
+    private volatile Cache<Object, Object> cache;
 
     @SuppressWarnings("unchecked")
     public Caffeine3CacheProxy(Cache<?, ?> cache) {
@@ -32,13 +32,27 @@ public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements C
     }
 
     @Override
+    public Object getExample() {
+        return cache;
+    }
+
+    @Override
     public @Nullable Object getIfPresent(Object var1) {
         return cache.getIfPresent(var1);
     }
 
     @Override
     public @PolyNull Object get(Object var1, Function<? super Object, ?> var2) {
-        return cache.get(var1,var2);
+        if (!sync) {
+            return cache.get(var1, var2);
+        }
+        return cache.get(var1, key -> {
+            Object value = var2.apply(key);
+            if (value != null) {
+                mirrorPut(key, value);
+            }
+            return value;
+        });
     }
 
     @Override
@@ -48,32 +62,66 @@ public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public Map<Object, Object> getAll(Iterable<?> var1, Function<? super Set<?>, ? extends Map<?, ?>> var2) {
-        return cache.getAll(var1, var2);
+        if (!sync) {
+            return cache.getAll(var1, var2);
+        }
+        return cache.getAll(var1, keys -> {
+            Map<?, ?> loaded = var2.apply(keys);
+            if (loaded != null && !loaded.isEmpty()) {
+                mirrorPutAll(loaded);
+            }
+            return loaded;
+        });
     }
 
     @Override
     public void put(Object var1, Object var2) {
-        cache.put(var1, var2);
+        runWrite(() -> {
+            cache.put(var1, var2);
+            if (this.sync) {
+                mirrorPut(var1, var2);
+            }
+        });
     }
 
     @Override
     public void putAll(Map<?, ?> var1) {
-        cache.putAll(var1);
+        runWrite(() -> {
+            cache.putAll(var1);
+            if (this.sync) {
+                mirrorPutAll(var1);
+            }
+        });
     }
 
     @Override
     public void invalidate(Object var1) {
-        cache.invalidate(var1);
+        runWrite(() -> {
+            cache.invalidate(var1);
+            if (this.sync) {
+                mirrorInvalidate(var1);
+            }
+        });
     }
 
     @Override
     public void invalidateAll(Iterable<?> var1) {
-        cache.invalidateAll(var1);
+        runWrite(() -> {
+            cache.invalidateAll(var1);
+            if (this.sync) {
+                mirrorInvalidateAll(var1);
+            }
+        });
     }
 
     @Override
     public void invalidateAll() {
-        cache.invalidateAll();
+        runWrite(() -> {
+            cache.invalidateAll();
+            if (this.sync) {
+                mirrorInvalidateAll();
+            }
+        });
     }
 
     @Override
@@ -88,7 +136,7 @@ public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public ConcurrentMap<Object, Object> asMap() {
-        return cache.asMap();
+        return asMapView(cache.asMap());
     }
 
     @Override

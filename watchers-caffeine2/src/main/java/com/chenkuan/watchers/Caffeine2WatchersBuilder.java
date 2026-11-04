@@ -43,8 +43,8 @@ public class Caffeine2WatchersBuilder implements CaffeineWatchersBuilder, Initia
                     .cacheName(beanName)
                     .initializeSize(initializeSize.intValue())
                     .maxSize(maxSize)
-                    .expireAfterAccess(expireAfterAccess != null ? Duration.ofMillis(expireAfterAccess) : null)
-                    .expireAfterWrite(expireAfterWrite != null ? Duration.ofMillis(expireAfterWrite) : null)
+                    .expireAfterAccess(expireAfterAccess != null ? Duration.ofSeconds(expireAfterAccess) : null)
+                    .expireAfterWrite(expireAfterWrite != null ? Duration.ofSeconds(expireAfterWrite) : null)
                     .timeUnit(timeUnit)
                     .expireVariably(expireVariably)
                     .build();
