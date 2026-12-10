@@ -24,7 +24,7 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine-abstract</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
             <scope>compile</scope>
         </dependency>
 

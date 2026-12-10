@@ -17,7 +17,7 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-cache-abstract</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>

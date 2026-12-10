@@ -17,31 +17,31 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-cache-abstract</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine-abstract</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine2</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine3</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava-abstract</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
@@ -54,13 +54,13 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava21</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava23</artifactId>
-            <version>${version}</version>
+            <version>0.0.9</version>
         </dependency>
 
         <dependency>
