@@ -1,7 +1,5 @@
 package com.chenkuan.watchers;
 
-import com.google.common.cache.CacheBuilder;
-import com.google.common.util.concurrent.FluentFuture;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,7 +16,11 @@ import org.springframework.core.annotation.Order;
 public class FeatureGuava23AutoConfiguration {
 
     @Order(1)
-    @ConditionalOnClass({CacheBuilder.class, FluentFuture.class})
+    // 用 name 字符串而非类字面量，避免 Spring 6+ 内省时因缺类打出 TypeNotPresentException WARN
+    @ConditionalOnClass(name = {
+            "com.google.common.cache.CacheBuilder",
+            "com.google.common.util.concurrent.FluentFuture"
+    })
     @Bean("featureGuava23")
     public featureGuava23 featureGuava23() {
         return new featureGuava23();

@@ -10,26 +10,72 @@ import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.factory.CacheExampleBuilderFactory;
 import com.chenkuan.watchers.factory.WatchersBuilderFactory;
 import com.chenkuan.watchers.factory.WatchersFactory;
-import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.lang.NonNull;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author chenkuan
  */
 
-public class WatchersRegistrar implements ApplicationContextAware {
+public class WatchersRegistrar implements ApplicationContextAware, ApplicationListener<ContextRefreshedEvent> {
+
+    private static final Logger log = LoggerFactory.getLogger(WatchersRegistrar.class);
+
+    /**
+     * 缓存代理已包装、但当时 WatchersBuilder 尚未注册（初始化顺序靠后）的待注册项。
+     * 在容器刷新完成后统一补注册，避免监控静默丢失。
+     */
+    private static final Map<String, PendingWatchers> PENDING = new ConcurrentHashMap<>();
+
+    /**
+     * 容器是否已完成刷新。刷新后 WatchersBuilder 注册表已稳定，
+     * 此时再找不到 builder 说明确实没有匹配的实现，应直接告警而不是无限挂起。
+     */
+    private static volatile boolean refreshed = false;
 
     private ApplicationContext applicationContext;
 
     @Override
-    public void setApplicationContext(@NotNull ApplicationContext applicationContext) throws BeansException {
+    public void setApplicationContext(@NonNull ApplicationContext applicationContext) throws BeansException {
         this.applicationContext = applicationContext;
+    }
+
+    /**
+     * 容器刷新完成后补注册此前因 builder 未就绪而挂起的缓存监控。
+     */
+    @Override
+    public void onApplicationEvent(@NonNull ContextRefreshedEvent event) {
+        refreshed = true;
+        if (PENDING.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, PendingWatchers> entry : PENDING.entrySet()) {
+            String beanName = entry.getKey();
+            PendingWatchers pending = entry.getValue();
+            try {
+                if (doCreateWatchers(beanName, pending.cacheBean, null, pending.clazz)) {
+                    log.debug("deferred watchers registered for cache [{}]", beanName);
+                } else {
+                    log.warn("cache [{}] is not watched: no WatchersBuilder matched {} even after context refresh",
+                            beanName, pending.clazz.getName());
+                }
+            } catch (RuntimeException e) {
+                log.warn("failed to register watchers for cache [{}] after context refresh", beanName, e);
+            } finally {
+                PENDING.remove(beanName);
+            }
+        }
     }
 
     public static void createWatchers(String beanName, Object cacheBean, Class<?> clazz) {
@@ -39,14 +85,47 @@ public class WatchersRegistrar implements ApplicationContextAware {
     }
 
     private static void createWatchers(String beanName, Object cacheBean, CacheConfig cacheConfig, Class<?> clazz) {
+        if (doCreateWatchers(beanName, cacheBean, cacheConfig, clazz)) {
+            return;
+        }
+        if (refreshed) {
+            // 容器已刷新完成，注册表稳定，此时仍无匹配 builder 说明确实不支持该缓存类型
+            log.warn("cache [{}] is not watched: no WatchersBuilder matched {}",
+                    beanName, clazz == null ? "null" : clazz.getName());
+            return;
+        }
+        // builder 可能尚未初始化（@Watch 标注的 @Bean 早于 builder bean 创建），
+        // 先挂起，等容器刷新完成后补注册，避免监控静默丢失
+        PENDING.put(beanName, new PendingWatchers(cacheBean, clazz));
+        log.debug("WatchersBuilder not ready for cache [{}], deferred registration until context refresh", beanName);
+    }
+
+    /**
+     * @return true 表示已成功注册；false 表示当前找不到匹配的 WatchersBuilder
+     */
+    private static boolean doCreateWatchers(String beanName, Object cacheBean, CacheConfig cacheConfig, Class<?> clazz) {
         WatchersBuilder watchersBuilder = (WatchersBuilder) WatchersBuilderFactory.get(clazz);
 
         if (watchersBuilder == null) {
-            return;
+            return false;
         }
 
         Watchers watchers = watchersBuilder.buildWatchers(beanName, cacheBean, cacheConfig);
         WatchersFactory.registerCacheWatchers(beanName, watchers);
+        return true;
+    }
+
+    /**
+     * 待补注册的缓存信息。
+     */
+    private static final class PendingWatchers {
+        private final Object cacheBean;
+        private final Class<?> clazz;
+
+        private PendingWatchers(Object cacheBean, Class<?> clazz) {
+            this.cacheBean = cacheBean;
+            this.clazz = clazz;
+        }
     }
 
 
@@ -183,7 +262,8 @@ public class WatchersRegistrar implements ApplicationContextAware {
             long hitCount = invokeLong(rawStats, "hitCount");
             long missCount = invokeLong(rawStats, "missCount");
             long loadSuccessCount = invokeLong(rawStats, "loadSuccessCount");
-            long loadFailureCount = invokeLong(rawStats, "loadFailureCount");
+            long loadFailureCount = invokeLongOptional(rawStats, "loadFailureCount",
+                    invokeLongOptional(rawStats, "loadExceptionCount", 0L));
             long totalLoadTime = invokeLong(rawStats, "totalLoadTime");
             long evictionCount = invokeLong(rawStats, "evictionCount");
             double hitRate = invokeDouble(rawStats, "hitRate");

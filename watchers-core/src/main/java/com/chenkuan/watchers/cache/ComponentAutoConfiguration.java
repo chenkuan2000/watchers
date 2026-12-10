@@ -11,34 +11,38 @@ import com.chenkuan.watchers.cache.builder.GuavaCacheBuilder;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.CacheSyncService;
 import com.chenkuan.watchers.copy.task.TaskManager;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import com.google.common.cache.CacheBuilder;
-import org.springframework.core.annotation.Order;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.core.annotation.Order;
 
 /**
  * @author chenkuan
  */
-
-
 @Configuration
 public class ComponentAutoConfiguration {
 
     @Order(1)
-    @ConditionalOnClass(Caffeine.class)
+    @ConditionalOnClass(name = CacheVersionMarker.CAFFEINE)
     @Bean("caffeineCacheBuilder")
     public CaffeineCacheBuilder caffeineCacheBuilder() {
         return new CaffeineCacheBuilder();
     }
 
+    /**
+     * 版本判别直接看版本标记类，不依赖 {@code @ConditionalOnBean(FeatureCaffeine2)}。
+     * <p>
+     * 后者要求 Feature 配置先于本配置被解析，靠 {@code @Order} 与自动配置排序维持；
+     * 一旦使用方自行 {@code @Import} 且顺序相反，本方法会被静默跳过，
+     * 导致 {@code WatchersBuilderFactory} 里没有 caffeine 实现，监控静默丢失。
+     * <p>
+     * 两个条件都是「对应版本独有」的类，天然互斥，无需再额外判否。
+     */
     @Order(1)
     @DependsOn("caffeineCacheBuilder")
-    @ConditionalOnClass(Caffeine.class)
-    @ConditionalOnBean(name = "FeatureCaffeine2")
+    @ConditionalOnClass(name = CacheVersionMarker.CAFFEINE2)
     @Bean("caffeineWatchersBuilder")
     public Caffeine2WatchersBuilder caffeine2WatchersBuilder() {
         return new Caffeine2WatchersBuilder();
@@ -46,15 +50,14 @@ public class ComponentAutoConfiguration {
 
     @Order(1)
     @DependsOn("caffeineCacheBuilder")
-    @ConditionalOnClass(Caffeine.class)
-    @ConditionalOnBean(name = "FeatureCaffeine3")
+    @ConditionalOnClass(name = CacheVersionMarker.CAFFEINE3)
     @Bean("caffeineWatchersBuilder")
     public Caffeine3WatchersBuilder caffeine3WatchersBuilder() {
         return new Caffeine3WatchersBuilder();
     }
 
     @Order(1)
-    @ConditionalOnClass(CacheBuilder.class)
+    @ConditionalOnClass(name = CacheVersionMarker.GUAVA)
     @Bean("guavaCacheBuilder")
     public GuavaCacheBuilder guavaCacheBuilder() {
         return new GuavaCacheBuilder();
@@ -62,8 +65,8 @@ public class ComponentAutoConfiguration {
 
     @Order(1)
     @DependsOn("guavaCacheBuilder")
-    @ConditionalOnClass(CacheBuilder.class)
-    @ConditionalOnBean(name = "featureGuava21")
+    @ConditionalOnClass(name = CacheVersionMarker.GUAVA)
+    @ConditionalOnMissingClass(CacheVersionMarker.GUAVA23)
     @Bean("guavaWatchersBuilder")
     public Guava21WatchersBuilder guava21WatchersBuilder() {
         return new Guava21WatchersBuilder();
@@ -71,8 +74,7 @@ public class ComponentAutoConfiguration {
 
     @Order(1)
     @DependsOn("guavaCacheBuilder")
-    @ConditionalOnClass(CacheBuilder.class)
-    @ConditionalOnBean(name = "featureGuava23")
+    @ConditionalOnClass(name = CacheVersionMarker.GUAVA23)
     @Bean("guavaWatchersBuilder")
     public Guava23WatchersBuilder guava23WatchersBuilder() {
         return new Guava23WatchersBuilder();

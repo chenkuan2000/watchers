@@ -5,6 +5,7 @@ import com.chenkuan.watchers.Caffeine2CacheProxy;
 import com.chenkuan.watchers.Caffeine3CacheProxy;
 import com.chenkuan.watchers.Guava21CacheProxy;
 import com.chenkuan.watchers.Guava23CacheProxy;
+import com.chenkuan.watchers.cache.CacheVersionMarker;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -107,7 +108,7 @@ public class WatchAspect {
             return new Guava23CacheProxy((com.google.common.cache.Cache<?, ?>) bean);
         }
         try {
-            Class.forName("com.google.common.cache.Cache");
+            Class.forName(CacheVersionMarker.GUAVA);
             log.debug("detected Guava 21.x");
             return new Guava21CacheProxy((com.google.common.cache.Cache<?, ?>) bean);
         } catch (ClassNotFoundException e) {
@@ -122,7 +123,7 @@ public class WatchAspect {
             return new Caffeine3CacheProxy((com.github.benmanes.caffeine.cache.Cache<?, ?>) bean);
         }
         try {
-            Class.forName("com.github.benmanes.caffeine.base.UnsafeAccess");
+            Class.forName(CacheVersionMarker.CAFFEINE2);
             log.debug("detected Caffeine 2.x");
             return new Caffeine2CacheProxy((com.github.benmanes.caffeine.cache.Cache<?, ?>) bean);
         } catch (ClassNotFoundException e) {
@@ -138,7 +139,7 @@ public class WatchAspect {
         synchronized (WatchAspect.class) {
             if (caffeine3Present == null) {
                 try {
-                    Class.forName("com.github.benmanes.caffeine.cache.Policy$FixedRefresh");
+                    Class.forName(CacheVersionMarker.CAFFEINE3);
                     caffeine3Present = Boolean.TRUE;
                 } catch (ClassNotFoundException e) {
                     caffeine3Present = Boolean.FALSE;
@@ -156,7 +157,7 @@ public class WatchAspect {
         synchronized (WatchAspect.class) {
             if (guava23Present == null) {
                 try {
-                    Class.forName("com.google.common.util.concurrent.FluentFuture");
+                    Class.forName(CacheVersionMarker.GUAVA23);
                     guava23Present = Boolean.TRUE;
                 } catch (ClassNotFoundException e) {
                     guava23Present = Boolean.FALSE;

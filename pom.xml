@@ -12,6 +12,8 @@
 
     <properties>
         <version>0.0.9</version>
+        <java.version>8</java.version>
+        <maven.compiler.release>8</maven.compiler.release>
     </properties>
 
     <groupId>io.github.chenkuan2000</groupId>
@@ -56,6 +58,47 @@
             <email>chenkuan_2000@qq.com</email>
         </developer>
     </developers>
+
+
+    <!--
+       本机 JDK 工具链（可选）
+    -->
+    <profiles>
+        <profile>
+            <id>local-jdk-toolchain</id>
+            <activation>
+                <file>
+                    <exists>${maven.multiModuleProjectDirectory}/.mvn/toolchains.xml</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-toolchains-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <executions>
+                            <execution>
+                                <id>toolchain-check</id>
+                                <phase>validate</phase>
+                                <goals>
+                                    <goal>toolchain</goal>
+                                </goals>
+                                <configuration>
+                                    <toolchains>
+                                        <jdk>
+                                            <version>11</version>
+                                            <vendor>watchers</vendor>
+                                        </jdk>
+                                    </toolchains>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 
     <build>
@@ -126,3 +169,4 @@
     </build>
 
 </project>
+
