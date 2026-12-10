@@ -75,7 +75,20 @@ public class WatchAspect {
         if (isGuavaCache(bean)) {
             return wrapGuavaCache(bean);
         }
-        return wrapCaffeineCache(bean);
+        if (isCaffeineCache(bean)) {
+            return wrapCaffeineCache(bean);
+        }
+        throw new IllegalStateException("unsupported cache type for @Watch, expected Caffeine or Guava cache but was "
+                + bean.getClass().getName());
+    }
+
+    private boolean isCaffeineCache(Object bean) {
+        try {
+            Class<?> caffeineCacheClass = Class.forName("com.github.benmanes.caffeine.cache.Cache");
+            return caffeineCacheClass.isInstance(bean);
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     private boolean isGuavaCache(Object bean) {
@@ -98,8 +111,7 @@ public class WatchAspect {
             log.debug("detected Guava 21.x");
             return new Guava21CacheProxy((com.google.common.cache.Cache<?, ?>) bean);
         } catch (ClassNotFoundException e) {
-            log.warn("Guava cache detected but no supported Guava version found");
-            return bean;
+            throw new IllegalStateException("Guava cache detected but no supported Guava version found", e);
         }
     }
 
@@ -114,8 +126,7 @@ public class WatchAspect {
             log.debug("detected Caffeine 2.x");
             return new Caffeine2CacheProxy((com.github.benmanes.caffeine.cache.Cache<?, ?>) bean);
         } catch (ClassNotFoundException e) {
-            log.warn("Caffeine cache detected but no supported Caffeine version found");
-            return bean;
+            throw new IllegalStateException("Caffeine cache detected but no supported Caffeine version found", e);
         }
     }
 
