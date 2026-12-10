@@ -60,6 +60,23 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
     }
 
     @Override
+    public @NonNull Map<@NonNull Object, @NonNull Object> getAll(
+            @NonNull Iterable<?> keys,
+            @NonNull Function<@NonNull Iterable<?>, Map<@NonNull Object, @NonNull Object>> mappingFunction) {
+        if (!sync) {
+            return cache.getAll(keys, mappingFunction);
+        }
+        return cache.getAll(keys, k -> {
+            Map<Object, Object> loaded = mappingFunction.apply(k);
+            if (loaded != null && !loaded.isEmpty()) {
+                mirrorPutAll(loaded);
+            }
+            assert loaded != null;
+            return loaded;
+        });
+    }
+
+    @Override
     public void put(@NonNull Object key, @NonNull Object value) {
         runWrite(() -> {
             cache.put(key, value);
