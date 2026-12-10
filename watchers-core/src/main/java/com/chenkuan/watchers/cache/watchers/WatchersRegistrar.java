@@ -62,11 +62,9 @@ public class WatchersRegistrar implements ApplicationContextAware {
      * 拷贝出一个相同配置的新缓存，此处可以改成由前端构造传入，目前这样实现更安全
      */
     public Object createCacheInstance(String cacheName, CacheConfig cacheConfig) {
-        Class<?> clazz = applicationContext.getType(cacheName);
-        if (clazz == null) {
-            throw new IllegalArgumentException("缓存不存在" + cacheName);
-        }
-        CacheExampleBuilder cacheExampleBuilder = (CacheExampleBuilder) CacheExampleBuilderFactory.get(clazz);
+        // 使用运行时代理类型解析 builder，避免 @Bean 声明返回 Cache 接口时 getType 匹配失败
+        AbstractCacheProxy cacheProxy = getCacheProxy(cacheName);
+        CacheExampleBuilder cacheExampleBuilder = (CacheExampleBuilder) CacheExampleBuilderFactory.get(cacheProxy.getClass());
         if (cacheExampleBuilder == null) {
             throw new IllegalArgumentException("缓存不存在" + cacheName);
         }
@@ -75,13 +73,13 @@ public class WatchersRegistrar implements ApplicationContextAware {
 
     public void replaceCache(String cacheName, CacheConfig cacheConfig, Object newCache) {
         AbstractCacheProxy cacheProxy = getCacheProxy(cacheName);
-        Class<?> clazz = applicationContext.getType(cacheName);
 
+        // 先切换代理内部实例，再以代理引用重建 Watchers，保证监控与容器 bean 始终一致
+        cacheProxy.replaceCache(newCache);
         if (existsWatchers(cacheName)) {
             removeWatchers(cacheName);
         }
-        createWatchers(cacheName, newCache, cacheConfig, clazz);
-        cacheProxy.replaceCache(newCache);
+        createWatchers(cacheName, cacheProxy, cacheConfig, cacheProxy.getClass());
     }
 
     public void replaceCache(String cacheName, CacheConfig cacheConfig) {

@@ -11,6 +11,8 @@ import com.chenkuan.watchers.watchers.CaffeineWatchers;
 import com.chenkuan.watchers.watchers.GuavaWatchers;
 import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
@@ -31,6 +33,8 @@ import java.util.stream.Collectors;
  */
 
 public class WatchersManager {
+
+    private static final Logger log = LoggerFactory.getLogger(WatchersManager.class);
 
     private final WatchersRegistrar watchersRegistrar;
     private final CacheSyncService cacheSyncService;
@@ -302,7 +306,8 @@ public class WatchersManager {
         CacheStatsSnapshot stats = null;
         try {
             stats = watchersRegistrar.getStats(cacheName);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            log.warn("failed to read cache stats, cacheName={}", cacheName, e);
         }
         return new CacheSnapshot(
                 cacheName,
@@ -320,7 +325,7 @@ public class WatchersManager {
         if (watchers instanceof GuavaWatchers) {
             return "guava";
         }
-        return "null";
+        return "unknown";
     }
 
 }

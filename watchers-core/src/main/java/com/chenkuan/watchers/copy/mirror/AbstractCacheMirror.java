@@ -75,12 +75,16 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         //开启双写
         cacheCamp.getOldProxy().startSync(this);
 
-        //线程睡眠等待，此处可改为钩子唤醒
-        try {
-            Thread.sleep(cacheCamp.getSyncWindow().toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("同步等待失败", e);
+        // 窗口期内双写新写入；到期后切换实例。可用 stopSync / 新任务覆盖的方式提前结束业务侧等待。
+        Duration syncWindow = cacheCamp.getSyncWindow();
+        if (syncWindow != null && !syncWindow.isNegative() && !syncWindow.isZero()) {
+            try {
+                Thread.sleep(syncWindow.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                cacheCamp.getOldProxy().stopSync();
+                throw new IllegalStateException("同步等待失败", e);
+            }
         }
 
         //替换缓存实例

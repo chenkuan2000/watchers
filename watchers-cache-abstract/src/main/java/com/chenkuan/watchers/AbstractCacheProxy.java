@@ -2,6 +2,7 @@ package com.chenkuan.watchers;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.BiConsumer;
@@ -33,16 +34,13 @@ public abstract class AbstractCacheProxy {
      * 注册镜像，开启双写
      */
     public void startSync(CacheMirror<Object, Object> mirror) {
-        this.mirror = mirror;
-        this.sync = true;
-    }
-
-    public void startSync() {
+        this.mirror = Objects.requireNonNull(mirror, "mirror must not be null");
         this.sync = true;
     }
 
     public void stopSync() {
         this.sync = false;
+        this.mirror = null;
     }
 
     public boolean isSync() {
@@ -62,23 +60,38 @@ public abstract class AbstractCacheProxy {
     }
 
     protected void mirrorPut(Object key, Object value) {
-        mirror.afterPut(key, value);
+        CacheMirror<Object, Object> current = this.mirror;
+        if (current != null) {
+            current.afterPut(key, value);
+        }
     }
 
     protected void mirrorPutAll(Map<?, ?> map) {
-        mirror.afterPutAll(map);
+        CacheMirror<Object, Object> current = this.mirror;
+        if (current != null) {
+            current.afterPutAll(map);
+        }
     }
 
     protected void mirrorInvalidate(Object key) {
-        mirror.afterInvalidate(key);
+        CacheMirror<Object, Object> current = this.mirror;
+        if (current != null) {
+            current.afterInvalidate(key);
+        }
     }
 
     protected void mirrorInvalidateAll(Iterable<?> keys) {
-        mirror.afterInvalidateAll(keys);
+        CacheMirror<Object, Object> current = this.mirror;
+        if (current != null) {
+            current.afterInvalidateAll(keys);
+        }
     }
 
     protected void mirrorInvalidateAll() {
-        mirror.afterInvalidateAll();
+        CacheMirror<Object, Object> current = this.mirror;
+        if (current != null) {
+            current.afterInvalidateAll();
+        }
     }
 
     protected ConcurrentMap<Object, Object> asMapView(ConcurrentMap<Object, Object> delegate) {

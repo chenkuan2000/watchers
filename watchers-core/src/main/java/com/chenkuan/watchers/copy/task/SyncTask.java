@@ -85,11 +85,11 @@ public class SyncTask {
 
             status = SyncTaskStatus.FAILED;
             abortMirror();
-            log.error("同步失败!id:{} Throwable:{}", id,t.toString());
+            log.error("同步失败! id={}", id, t);
             if (t instanceof RuntimeException) {
                 throw (RuntimeException) t;
             }
-            throw new IllegalStateException("同步失败!id: " + id, t);
+            throw new IllegalStateException("同步失败! id=" + id, t);
         } finally {
             finishTime = System.currentTimeMillis();
         }

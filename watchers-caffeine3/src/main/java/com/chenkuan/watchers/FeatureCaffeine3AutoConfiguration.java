@@ -18,7 +18,7 @@ public class FeatureCaffeine3AutoConfiguration {
     @Order(1)
     @ConditionalOnClass({Caffeine.class, Policy.FixedRefresh.class})
     @Bean("FeatureCaffeine3")
-    public FeatureCaffeine3 FeatureCaffeine2() {
+    public FeatureCaffeine3 featureCaffeine3() {
         return new FeatureCaffeine3();
     }
 

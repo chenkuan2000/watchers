@@ -19,7 +19,7 @@ public class FeatureCaffeine2AutoConfiguration {
     @Order(1)
     @ConditionalOnClass({Caffeine.class, UnsafeAccess.class})
     @Bean("FeatureCaffeine2")
-    public FeatureCaffeine2 FeatureCaffeine2() {
+    public FeatureCaffeine2 featureCaffeine2() {
         return new FeatureCaffeine2();
     }
 

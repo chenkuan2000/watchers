@@ -30,23 +30,27 @@ public class Caffeine3WatchersBuilder implements CaffeineWatchersBuilder, Initia
 
         Policy<?, ?> policy = cache.policy();
 
-
-        Long initializeSize = cache.estimatedSize();
+        long estimatedSize = cache.estimatedSize();
+        Integer initializeSize = estimatedSize > Integer.MAX_VALUE
+                ? Integer.MAX_VALUE
+                : (int) estimatedSize;
         Long maxSize = policy.eviction().map(Policy.Eviction::getMaximum).orElse(null);
-        Long expireAfterAccess = policy.expireAfterAccess().map(expiration -> expiration.getExpiresAfter(TimeUnit.SECONDS)).orElse(null);
-        Long expireAfterWrite = policy.expireAfterWrite().map(expiration -> expiration.getExpiresAfter(TimeUnit.SECONDS)).orElse(null);
-        TimeUnit timeUnit = TimeUnit.MINUTES;
+        Duration expireAfterAccess = policy.expireAfterAccess()
+                .map(expiration -> Duration.ofNanos(expiration.getExpiresAfter(TimeUnit.NANOSECONDS)))
+                .orElse(null);
+        Duration expireAfterWrite = policy.expireAfterWrite()
+                .map(expiration -> Duration.ofNanos(expiration.getExpiresAfter(TimeUnit.NANOSECONDS)))
+                .orElse(null);
         Boolean expireVariably = cache.policy().expireVariably().isPresent();
 
         if (cacheConfig == null) {
-
             cacheConfig = CacheConfig.builder()
                     .cacheName(beanName)
-                    .initializeSize(initializeSize.intValue())
+                    .initializeSize(initializeSize)
                     .maxSize(maxSize)
-                    .expireAfterAccess(expireAfterAccess != null ? Duration.ofSeconds(expireAfterAccess) : null)
-                    .expireAfterWrite(expireAfterWrite != null ? Duration.ofSeconds(expireAfterWrite) : null)
-                    .timeUnit(timeUnit)
+                    .expireAfterAccess(expireAfterAccess)
+                    .expireAfterWrite(expireAfterWrite)
+                    .timeUnit(TimeUnit.NANOSECONDS)
                     .expireVariably(expireVariably)
                     .build();
         }
