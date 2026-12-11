@@ -2,34 +2,35 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
-Watchers 是一站式缓存调控管理中心，旨在更轻便的监控、调控本地缓存，与 Spring 高度集成，开箱即用、代码0侵入，兼容多种类型本地缓存。可以快速集成对本地缓存的监控，并且热替换缓存实例。
+Watchers 是一站式缓存调控管理中心，旨在更轻便地监控、调控本地缓存，与 Spring 高度集成，兼容多种类型的本地缓存。可以快速集成对本地缓存的监控，并支持热替换缓存实例。
+引入依赖时，若未显式声明，不会产生任何副作用
 
-在配置类中的缓存 bean 上加 `@Watch` 注解，即可完成对缓存的监控。
+在配置类中的缓存 bean 上加 `@Watch` 注解，在启动类上添加注解 `@EnableCacheWatchers` ，可完成对缓存的监控。
+若要关闭，配置文件中添加 watchers.enable = false
 
 `WatchersManager` 是 API 入口，依赖注入该类就可以访问相应的功能。
 
 ## 环境支持
 
-当前项目的开发环境：jdk11（实测jdk17亦可构建编译）
+当前项目的构建环境：jdk11（实测 jdk17 亦可构建编译）
 
-支持的版本：
+支持的缓存与版本：
 
 - Caffeine 2.x
 - Caffeine 3.x
 - Guava 21
 - Guava 23
 
-支持的 JDK 版本：
+支持的 JDK 版本（运行时）：
 
 - jdk8
 - jdk11
 - jdk17
 
-支持的 SpringBoot 版本：
+支持的 Spring Boot 版本：
 
-- Springboot 2.x
-- Springboot 3.x
-- Springboot 4.x
+- Spring Boot 2.x（通过 `spring.factories`）
+- Spring Boot 3.x / 4.x（通过 `AutoConfiguration.imports`）
 
 ## License
 

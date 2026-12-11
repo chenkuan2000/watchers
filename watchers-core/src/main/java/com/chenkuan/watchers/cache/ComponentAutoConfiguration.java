@@ -4,7 +4,6 @@ import com.chenkuan.watchers.Caffeine2WatchersBuilder;
 import com.chenkuan.watchers.Caffeine3WatchersBuilder;
 import com.chenkuan.watchers.Guava21WatchersBuilder;
 import com.chenkuan.watchers.Guava23WatchersBuilder;
-import com.chenkuan.watchers.cache.client.WatchersManager;
 import com.chenkuan.watchers.cache.aspect.WatchAspect;
 import com.chenkuan.watchers.cache.builder.CaffeineCacheBuilder;
 import com.chenkuan.watchers.cache.builder.GuavaCacheBuilder;
@@ -13,15 +12,24 @@ import com.chenkuan.watchers.copy.CacheSyncService;
 import com.chenkuan.watchers.copy.task.TaskManager;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.core.annotation.Order;
 
 /**
+ * 核心组件装配。
+ * <p>
+ * 整个类只在 {@code @EnableCacheWatchers} 生效时才装配：开关由
+ * {@link EnableCacheWatchersRegistrar} 判定（注解存在 + {@code watchers.enable} 未关闭），
+ * 满足才写入内部标记属性 {@link EnableCacheWatchersRegistrar#ENABLED_PROPERTY}；
+ * 这里以该属性为前提，未启用时本类所有 Bean 都不会创建，{@code @Watch} 也就不会被拦截。
+ *
  * @author chenkuan
  */
 @Configuration
+@ConditionalOnProperty(name = EnableCacheWatchersRegistrar.ENABLED_PROPERTY, havingValue = "true")
 public class ComponentAutoConfiguration {
 
     @Order(1)
@@ -92,14 +100,6 @@ public class ComponentAutoConfiguration {
     public CacheSyncService cacheSyncService(WatchersRegistrar watchersRegistrar,
                                              TaskManager taskManager) {
         return new CacheSyncService(watchersRegistrar, taskManager);
-    }
-
-    @Order(1)
-    @DependsOn({"watchersRegistrar", "cacheSyncService"})
-    @Bean("watchersManager")
-    public WatchersManager watchersManager(WatchersRegistrar watchersRegistrar,
-                                           CacheSyncService cacheSyncService) {
-        return new WatchersManager(watchersRegistrar, cacheSyncService);
     }
 
     @Order(1)
