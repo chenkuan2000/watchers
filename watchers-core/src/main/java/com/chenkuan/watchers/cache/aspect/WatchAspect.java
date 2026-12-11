@@ -5,7 +5,7 @@ import com.chenkuan.watchers.Caffeine2CacheProxy;
 import com.chenkuan.watchers.Caffeine3CacheProxy;
 import com.chenkuan.watchers.Guava21CacheProxy;
 import com.chenkuan.watchers.Guava23CacheProxy;
-import com.chenkuan.watchers.cache.CacheVersionMarker;
+import com.chenkuan.watchers.cache.starter.CacheVersionMarker;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;

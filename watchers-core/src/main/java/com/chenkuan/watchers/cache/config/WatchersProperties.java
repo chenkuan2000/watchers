@@ -1,4 +1,4 @@
-package com.chenkuan.watchers.cache;
+package com.chenkuan.watchers.cache.config;
 
 /**
  * watchers 的配置项。

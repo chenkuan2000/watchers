@@ -1,2 +1,2 @@
-com.chenkuan.watchers.cache.WatchersFacadeAutoConfiguration
-com.chenkuan.watchers.cache.ComponentAutoConfiguration
+com.chenkuan.watchers.cache.config.WatchersFacadeAutoConfiguration
+com.chenkuan.watchers.cache.config.ComponentAutoConfiguration

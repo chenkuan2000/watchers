@@ -1,5 +1,6 @@
-package com.chenkuan.watchers.cache;
+package com.chenkuan.watchers.cache.starter;
 
+import com.chenkuan.watchers.cache.config.WatchersProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.EnvironmentAware;
@@ -12,21 +13,6 @@ import org.springframework.core.type.AnnotationMetadata;
 import java.util.Collections;
 
 /**
- * {@link EnableCacheWatchers} 的开关实现：两道条件都满足时，向 Environment 写入一个内部标记属性，
- * 自动配置再以该属性为前提装配。
- * <p>
- * 为什么用「写内部属性 + {@code @ConditionalOnProperty}」而不是
- * 「注册标记 Bean + {@code @ConditionalOnBean}」：
- * 自动配置的条件求值发生在 Spring 处理配置类注册的早期，标记 Bean 是否可见受自动配置排序影响，
- * 实测会出现「注解已生效但标记 Bean 尚不可见」导致整块逻辑被静默跳过。
- * 而 Environment 属性在条件求值前就已就绪，判定时机确定，不受 Bean 注册顺序影响。
- * <p>
- * 两道条件（都必须满足）：
- * <ol>
- *     <li>引入方配置类上存在 {@code @EnableCacheWatchers} —— 显式开启，避免依赖传递副作用；</li>
- *     <li>{@code watchers.enable} 未被显式置为 {@code false}（缺省开启）—— 全局兜底。</li>
- * </ol>
- *
  * @author chenkuan
  */
 public class EnableCacheWatchersRegistrar implements ImportSelector, EnvironmentAware {

@@ -1,4 +1,4 @@
-package com.chenkuan.watchers.cache;
+package com.chenkuan.watchers.cache.starter;
 
 /**
  * 各缓存框架的版本判别标记。

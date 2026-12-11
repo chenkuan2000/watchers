@@ -1,9 +1,11 @@
-package com.chenkuan.watchers.cache;
+package com.chenkuan.watchers.cache.config;
 
 import com.chenkuan.watchers.Caffeine2WatchersBuilder;
 import com.chenkuan.watchers.Caffeine3WatchersBuilder;
 import com.chenkuan.watchers.Guava21WatchersBuilder;
 import com.chenkuan.watchers.Guava23WatchersBuilder;
+import com.chenkuan.watchers.cache.starter.CacheVersionMarker;
+import com.chenkuan.watchers.cache.starter.EnableCacheWatchersRegistrar;
 import com.chenkuan.watchers.cache.aspect.WatchAspect;
 import com.chenkuan.watchers.cache.builder.CaffeineCacheBuilder;
 import com.chenkuan.watchers.cache.builder.GuavaCacheBuilder;
@@ -20,11 +22,7 @@ import org.springframework.core.annotation.Order;
 
 /**
  * 核心组件装配。
- * <p>
- * 整个类只在 {@code @EnableCacheWatchers} 生效时才装配：开关由
- * {@link EnableCacheWatchersRegistrar} 判定（注解存在 + {@code watchers.enable} 未关闭），
- * 满足才写入内部标记属性 {@link EnableCacheWatchersRegistrar#ENABLED_PROPERTY}；
- * 这里以该属性为前提，未启用时本类所有 Bean 都不会创建，{@code @Watch} 也就不会被拦截。
+ * 直接上加@EnableCacheWatchersRegistrar，且watchers.enable不为false时，watchers生效
  *
  * @author chenkuan
  */
