@@ -1,5 +1,8 @@
 package com.chenkuan.watchers;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
@@ -15,6 +18,8 @@ import java.util.function.Supplier;
  * @author chenkuan
  */
 public abstract class AbstractCacheProxy {
+
+    private static final Logger log = LoggerFactory.getLogger(AbstractCacheProxy.class);
 
     private volatile CacheMirror<Object, Object> mirror;
 
@@ -61,37 +66,69 @@ public abstract class AbstractCacheProxy {
 
     protected void mirrorPut(Object key, Object value) {
         CacheMirror<Object, Object> current = this.mirror;
-        if (current != null) {
+        if (current == null) {
+            return;
+        }
+        try {
             current.afterPut(key, value);
+        } catch (RuntimeException | Error e) {
+            onMirrorFailure("afterPut", e);
         }
     }
 
     protected void mirrorPutAll(Map<?, ?> map) {
         CacheMirror<Object, Object> current = this.mirror;
-        if (current != null) {
+        if (current == null) {
+            return;
+        }
+        try {
             current.afterPutAll(map);
+        } catch (RuntimeException | Error e) {
+            onMirrorFailure("afterPutAll", e);
         }
     }
 
     protected void mirrorInvalidate(Object key) {
         CacheMirror<Object, Object> current = this.mirror;
-        if (current != null) {
+        if (current == null) {
+            return;
+        }
+        try {
             current.afterInvalidate(key);
+        } catch (RuntimeException | Error e) {
+            onMirrorFailure("afterInvalidate", e);
         }
     }
 
     protected void mirrorInvalidateAll(Iterable<?> keys) {
         CacheMirror<Object, Object> current = this.mirror;
-        if (current != null) {
+        if (current == null) {
+            return;
+        }
+        try {
             current.afterInvalidateAll(keys);
+        } catch (RuntimeException | Error e) {
+            onMirrorFailure("afterInvalidateAll(keys)", e);
         }
     }
 
     protected void mirrorInvalidateAll() {
         CacheMirror<Object, Object> current = this.mirror;
-        if (current != null) {
-            current.afterInvalidateAll();
+        if (current == null) {
+            return;
         }
+        try {
+            current.afterInvalidateAll();
+        } catch (RuntimeException | Error e) {
+            onMirrorFailure("afterInvalidateAll()", e);
+        }
+    }
+
+    /**
+     * 任何失败，只打日志，不能影响对缓存实例的操作
+     */
+    protected void onMirrorFailure(String operation, Throwable t) {
+        log.warn("watchers mirror sync failed (operation={}), business cache operation is unaffected", operation, t);
     }
 
     protected ConcurrentMap<Object, Object> asMapView(ConcurrentMap<Object, Object> delegate) {

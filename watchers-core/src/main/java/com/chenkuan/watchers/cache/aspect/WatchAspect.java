@@ -39,20 +39,34 @@ public class WatchAspect {
 
     @Around("@annotation(watch)")
     public Object aroundWatchAnnotation(ProceedingJoinPoint joinPoint, Watch watch) throws Throwable {
+        // 业务 @Bean 方法本身的异常必须原样抛出，不做任何兜底
         Object bean = joinPoint.proceed();
         if (bean == null) {
             return null;
         }
 
-        String beanName = resolveBeanName(joinPoint, watch);
-        Object proxy = wrapCache(bean);
-        if (!(proxy instanceof AbstractCacheProxy)) {
-            throw new IllegalStateException("unable to wrap cache bean as watchers proxy, beanName=" + beanName
-                    + ", type=" + bean.getClass().getName());
+        String beanName;
+        Object proxy;
+        try {
+            beanName = resolveBeanName(joinPoint, watch);
+            proxy = wrapCache(bean);
+            if (!(proxy instanceof AbstractCacheProxy)) {
+                throw new IllegalStateException("unable to wrap cache bean as watchers proxy, beanName=" + beanName
+                        + ", type=" + bean.getClass().getName());
+            }
+        } catch (Throwable t) {
+            log.warn("watchers failed to wrap cache bean, fallback to the original unproxied cache (fail-open)", t);
+            return bean;
         }
 
-        // 注册代理实例，保证监控/热替换与 Spring 容器中的 bean 是同一引用
-        WatchersRegistrar.createWatchers(beanName, proxy, bean.getClass());
+        try {
+            // 注册代理实例，保证监控/热替换与 Spring 容器中的 bean 是同一引用
+            WatchersRegistrar.createWatchers(beanName, proxy, bean.getClass());
+        } catch (Throwable t) {
+            log.warn("watchers failed to register cache [{}], fallback to the original unproxied cache (fail-open)",
+                    beanName, t);
+            return bean;
+        }
         return proxy;
     }
 

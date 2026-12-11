@@ -107,16 +107,30 @@ public class WatchersManager {
      */
     public CacheSnapshot getSnapshot(String cacheName) {
         Watchers watchers = findWatchers(cacheName);
-        return watchers == null ? null : toSnapshot(watchers);
+        if (watchers == null) {
+            return null;
+        }
+        try {
+            return toSnapshot(watchers);
+        } catch (RuntimeException e) {
+            log.warn("failed to build cache snapshot, cacheName={}", cacheName, e);
+            return null;
+        }
     }
 
     /**
-     * 获取全部缓存监控快照；未启用时返回空列表
+     * 获取全部缓存监控快照；未启用时返回空列表。
      */
     public List<CacheSnapshot> listSnapshots() {
-        return getWatchers().values().stream()
-                .map(this::toSnapshot)
-                .collect(Collectors.toList());
+        List<CacheSnapshot> snapshots = new ArrayList<>();
+        for (Watchers watchers : getWatchers().values()) {
+            try {
+                snapshots.add(toSnapshot(watchers));
+            } catch (RuntimeException e) {
+                log.warn("failed to build cache snapshot, cacheName={}", watchers.getName(), e);
+            }
+        }
+        return snapshots;
     }
 
     /**
@@ -141,7 +155,15 @@ public class WatchersManager {
      */
     public Long getSize(String cacheName) {
         Watchers watchers = findWatchers(cacheName);
-        return watchers == null ? null : watchers.getSize();
+        if (watchers == null) {
+            return null;
+        }
+        try {
+            return watchers.getSize();
+        } catch (RuntimeException e) {
+            log.warn("failed to read cache size, cacheName={}", cacheName, e);
+            return null;
+        }
     }
 
     /**
@@ -150,7 +172,11 @@ public class WatchersManager {
     public Map<String, Long> getSizes() {
         Map<String, Long> sizes = new LinkedHashMap<>();
         for (Map.Entry<String, Watchers> entry : getWatchers().entrySet()) {
-            sizes.put(entry.getKey(), entry.getValue().getSize());
+            try {
+                sizes.put(entry.getKey(), entry.getValue().getSize());
+            } catch (RuntimeException e) {
+                log.warn("failed to read cache size, cacheName={}", entry.getKey(), e);
+            }
         }
         return Collections.unmodifiableMap(sizes);
     }
@@ -162,7 +188,12 @@ public class WatchersManager {
         if (findWatchers(cacheName) == null) {
             return null;
         }
-        return watchersRegistrar.getStats(cacheName);
+        try {
+            return watchersRegistrar.getStats(cacheName);
+        } catch (RuntimeException e) {
+            log.warn("failed to read cache stats, cacheName={}", cacheName, e);
+            return null;
+        }
     }
 
     /**
@@ -171,7 +202,11 @@ public class WatchersManager {
     public Map<String, CacheStatsSnapshot> getStats() {
         Map<String, CacheStatsSnapshot> stats = new LinkedHashMap<>();
         for (String cacheName : listCacheNames()) {
-            stats.put(cacheName, watchersRegistrar.getStats(cacheName));
+            try {
+                stats.put(cacheName, watchersRegistrar.getStats(cacheName));
+            } catch (RuntimeException e) {
+                log.warn("failed to read cache stats, cacheName={}", cacheName, e);
+            }
         }
         return Collections.unmodifiableMap(stats);
     }
@@ -307,7 +342,12 @@ public class WatchersManager {
             return;
         }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
-            watchersRegistrar.clearCache(cacheName);
+            try {
+                watchersRegistrar.clearCache(cacheName);
+            } catch (RuntimeException e) {
+                // fail-open：单个缓存清理失败不阻断其余缓存
+                log.warn("failed to clear cache, cacheName={}", cacheName, e);
+            }
         }
     }
 
@@ -328,7 +368,11 @@ public class WatchersManager {
             return;
         }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
-            watchersRegistrar.cleanUp(cacheName);
+            try {
+                watchersRegistrar.cleanUp(cacheName);
+            } catch (RuntimeException e) {
+                log.warn("failed to cleanUp cache, cacheName={}", cacheName, e);
+            }
         }
     }
 
@@ -351,7 +395,11 @@ public class WatchersManager {
             return;
         }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
-            watchersRegistrar.removeWatchers(cacheName);
+            try {
+                watchersRegistrar.removeWatchers(cacheName);
+            } catch (RuntimeException e) {
+                log.warn("failed to remove watchers, cacheName={}", cacheName, e);
+            }
         }
     }
 
@@ -389,10 +437,17 @@ public class WatchersManager {
         } catch (RuntimeException e) {
             log.warn("failed to read cache stats, cacheName={}", cacheName, e);
         }
+        Long size = null;
+        try {
+            size = watchers.getSize();
+        } catch (RuntimeException e) {
+            // fail-open：size 读取失败降级为 null，快照其余字段照常返回
+            log.warn("failed to read cache size, cacheName={}", cacheName, e);
+        }
         return new CacheSnapshot(
                 cacheName,
                 resolveCacheKind(watchers),
-                watchers.getSize(),
+                size,
                 watchers.getConfig(),
                 stats
         );
