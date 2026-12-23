@@ -60,48 +60,40 @@
     </developers>
 
 
-    <!--
-       本机 JDK 工具链（可选）
-    -->
-    <profiles>
-        <profile>
-            <id>local-jdk-toolchain</id>
-            <activation>
-                <file>
-                    <exists>${maven.multiModuleProjectDirectory}/.mvn/toolchains.xml</exists>
-                </file>
-            </activation>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-toolchains-plugin</artifactId>
-                        <version>3.2.0</version>
-                        <executions>
-                            <execution>
-                                <id>toolchain-check</id>
-                                <phase>validate</phase>
-                                <goals>
-                                    <goal>toolchain</goal>
-                                </goals>
-                                <configuration>
-                                    <toolchains>
-                                        <jdk>
-                                            <vendor>watchers</vendor>
-                                        </jdk>
-                                    </toolchains>
-                                </configuration>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-    </profiles>
-
-
     <build>
         <plugins>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.4.1</version>
+                <executions>
+                    <execution>
+                        <id>enforce-build-jdk</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[11,)</version>
+                                    <message>构建 watchers 需要 JDK 11 或更高版本（当前为 JDK 8，无法读取 Caffeine 3 的 class 文件）。该限制只作用于构建环境，产物仍为 Java 8 字节码，可被 JDK 8 项目使用。</message>
+                                </requireJavaVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <release>8</release>
+                    <encoding>UTF-8</encoding>
+                </configuration>
+            </plugin>
 
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -135,6 +127,14 @@
                     <charset>UTF-8</charset>
                     <encoding>UTF-8</encoding>
                     <docencoding>UTF-8</docencoding>
+                    <javadocExecutable>${java.home}/bin/javadoc</javadocExecutable>
+                    <!--
+                        doclint 默认 all，会因缺少 @param / @return 逐条刷警告。
+                        这里只关闭 missing 一组（缺标签检查），保留 html（标签闭合）、
+                        reference（@see/@link 失效）、syntax 与 accessibility 校验，
+                        这样注释写错、链接失效仍会在打包时暴露。
+                    -->
+                    <doclint>all,-missing</doclint>
                 </configuration>
                 <executions>
                     <execution>

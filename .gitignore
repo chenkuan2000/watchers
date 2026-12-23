@@ -10,10 +10,21 @@ buildNumber.properties
 .mvn/timing.properties
 .mvn/wrapper/maven-wrapper.jar
 
-.mvn/toolchains.xml
+# 构建 JDK 统一为 11+（产物仍是 Java 8），不再需要 toolchains 配置
 
 # IDE - IntelliJ
-.idea/
+# .idea 下与项目相关的配置（misc.xml / compiler.xml / encodings.xml / vcs.xml 等）
+# 需要入库，这样 Project SDK 和语言级别能随项目共享，IDEA 打开即可识别。
+# 但 workspace.xml 等含本机绝对路径和个人状态的文件必须忽略。
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/httpRequests/
+.idea/dataSources/
+.idea/dataSources.local.xml
+.idea/dictionaries/
+.idea/inspectionProfiles/
 *.iml
 *.iws
 *.ipr
