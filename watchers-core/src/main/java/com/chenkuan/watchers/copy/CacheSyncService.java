@@ -1,5 +1,7 @@
 package com.chenkuan.watchers.copy;
 
+import com.chenkuan.watchers.CacheSyncMode;
+
 import com.chenkuan.watchers.CacheConfig;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.task.CacheCamp;

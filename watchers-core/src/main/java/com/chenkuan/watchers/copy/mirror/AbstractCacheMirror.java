@@ -1,7 +1,7 @@
 package com.chenkuan.watchers.copy.mirror;
 
 import com.chenkuan.watchers.CacheMirror;
-import com.chenkuan.watchers.copy.CacheSyncMode;
+import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.copy.task.CacheCamp;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

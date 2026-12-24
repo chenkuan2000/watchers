@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.github.chenkuan2000</groupId>
         <artifactId>watchers</artifactId>
-        <version>0.0.9</version>
+        <version>0.0.9-SNAPSHOT</version>
     </parent>
 
     <artifactId>watchers-core</artifactId>
@@ -14,34 +14,41 @@
 
     <dependencies>
 
+        <!-- 对外 API 契约：DTO 与 WatchersClient 接口 -->
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-api</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-cache-abstract</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine-abstract</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine2</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-caffeine3</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava-abstract</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
@@ -54,13 +61,13 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava21</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-guava23</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
         <dependency>
@@ -107,33 +114,5 @@
         </dependency>
 
     </dependencies>
-
-    <build>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-assembly-plugin</artifactId>
-                <version>3.3.0</version>
-                <configuration>
-                    <descriptors>
-                        <descriptor>src/assembly/assembly.xml</descriptor>
-                    </descriptors>
-                    <finalName>watchers</finalName>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>make-assembly</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>single</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-
-
-        </plugins>
-    </build>
-
 
 </project>

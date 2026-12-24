@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.github.chenkuan2000</groupId>
         <artifactId>watchers</artifactId>
-        <version>0.0.9</version>
+        <version>0.0.9-SNAPSHOT</version>
     </parent>
 
     <artifactId>watchers-caffeine-abstract</artifactId>
@@ -17,7 +17,7 @@
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-cache-abstract</artifactId>
-            <version>0.0.9</version>
+            <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
 

@@ -5,7 +5,7 @@
     <parent>
         <groupId>io.github.chenkuan2000</groupId>
         <artifactId>watchers</artifactId>
-        <version>0.0.9</version>
+        <version>0.0.9-SNAPSHOT</version>
     </parent>
 
     <artifactId>watchers-guava21</artifactId>
@@ -31,11 +31,6 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-beans</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
             <scope>provided</scope>
         </dependency>
 

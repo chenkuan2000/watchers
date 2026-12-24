@@ -13,16 +13,19 @@
     <properties>
         <java.version>8</java.version>
         <maven.compiler.release>8</maven.compiler.release>
+        <gpg.skip>true</gpg.skip>
     </properties>
 
     <groupId>io.github.chenkuan2000</groupId>
     <artifactId>watchers</artifactId>
-    <version>0.0.9</version>
+    <version>0.0.9-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <url>https://github.com/chenkuan2000/watchers</url>
 
     <modules>
+
+        <module>watchers-api</module>
 
         <module>watchers-cache-abstract</module>
 

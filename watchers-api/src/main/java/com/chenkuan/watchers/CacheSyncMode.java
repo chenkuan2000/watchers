@@ -1,4 +1,4 @@
-package com.chenkuan.watchers.copy;
+package com.chenkuan.watchers;
 
 /**
  * 缓存热替换同步模式。

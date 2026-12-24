@@ -8,7 +8,53 @@ Watchers 是一站式缓存调控管理中心，旨在更轻便地监控、调�
 在配置类中的缓存 bean 上加 `@Watch` 注解，在启动类上添加注解 `@EnableCacheWatchers` ，可完成对缓存的监控。
 若要关闭，配置文件中添加 watchers.enable = false
 
-`WatchersManager` 是 API 入口，依赖注入该类就可以访问相应的功能。
+`WatchersClient` 是 API 入口，依赖注入该接口就可以访问相应的功能。
+接口定义在 `watchers-api` 模块，该模块由 starter 传递引入，使用方无需单独声明；
+业务代码面向接口编程即可（实现类 `WatchersManager` 属于内部实现，不应直接依赖）：
+
+```java
+@Autowired
+private WatchersClient watchersClient;
+```
+
+注入的是接口而非实现类（`WatchersManager`），这样开关关闭时容器能自动换成降级实现。
+
+### 模块结构
+
+| 模块 | 作用 |
+| --- | --- |
+| `watchers-spring-boot-starter` | **使用方唯一入口**：空壳聚合模块，聚合 `watchers-core`、`spring-boot-starter-aop`、`spring-boot-autoconfigure`，引入即可开箱即用 |
+| `watchers-api` | 对外契约：`WatchersClient` 接口与 `CacheConfig` / `CacheSnapshot` / `CacheStatsSnapshot` / `SyncTaskInfo` 等 DTO，不依赖任何框架 |
+| `watchers-core` | 实现：`WatchersManager`（启用态）、`DisabledWatchersClient`（降级态）、自动配置与缓存代理。**内部实现模块，不面向使用方，不要直接依赖** |
+| `watchers-cache-abstract` | 缓存抽象与 builder 工厂 |
+| `watchers-caffeine2/3`、`watchers-guava21/23` | 各缓存版本适配 |
+
+### 使用方式
+
+业务项目只引 starter 一个坐标（框架聚合依赖由 starter 以 compile 带入，**不要直接依赖 `watchers-core`**）：
+
+```xml
+<dependency>
+    <groupId>io.github.chenkuan2000</groupId>
+    <artifactId>watchers-spring-boot-starter</artifactId>
+    <version>0.0.9-SNAPSHOT</version>
+</dependency>
+```
+
+`caffeine`、`guava` 在 `watchers-core` 中声明为 `provided`，不会传递进入使用方，
+需由使用方按自身项目情况自行提供（这也保证组件不替使用方决定缓存版本）。
+
+starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，使用方无需额外声明 Spring 依赖。
+
+### 开关关闭时的行为
+
+`WatchersClient` 的 Bean **始终存在**。未添加 `@EnableCacheWatchers` 或配置 `watchers.enable=false` 时，
+容器注册的是降级实现 `DisabledWatchersClient`：
+
+- 查询方法返回空数据（`null`、空集合、`0`、`false`）
+- 调控方法为空操作，不抛异常
+
+因此业务代码可以无条件注入，不需要自己判断开关状态，也不会因为开关关闭而启动失败。
 
 ## 环境支持
 

@@ -1,0 +1,25 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.chenkuan2000</groupId>
+        <artifactId>watchers</artifactId>
+        <version>0.0.9-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>watchers-api</artifactId>
+
+    <description>
+        对外 API 契约：DTO + WatchersClient 接口。
+        刻意不含任何框架与缓存实现依赖，使用方可在不接触内部件的情况下完成编译。
+    </description>
+
+    <packaging>jar</packaging>
+
+    <!--
+        注意：本模块<b>不得</b>引入 Spring、Caffeine、Guava 或任何 watchers 内部模块。
+        它是使用方编译期唯一需要依赖的 jar，一旦引入实现依赖，拆分就失去意义。
+    -->
+
+</project>
