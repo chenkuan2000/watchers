@@ -1,0 +1,46 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.chenkuan2000</groupId>
+        <artifactId>watchers</artifactId>
+        <version>0.0.9-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>watchers-spring-boot-starter</artifactId>
+
+    <description>
+        使用方唯一入口：空壳聚合模块，不含任何代码。
+        聚合 watchers-core（实现与自动配置）以及 Spring Boot 基础依赖，
+        使用方引入本坐标即可开箱即用。
+        注意：caffeine / guava 不在此聚合，由使用方自行提供，避免替使用方决定缓存版本。
+        注意：watchers-core 不面向使用方，请勿直接依赖；使用方只引本 starter 即可。
+    </description>
+
+    <packaging>jar</packaging>
+
+    <dependencies>
+
+        <!-- 实现与自动配置（含 spring.factories / AutoConfiguration.imports 注册） -->
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-core</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
+        <!-- @Watch 切面需要 AOP 支持；传递带入 spring-boot-starter 与 spring-boot-autoconfigure -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- 自动配置（spring.factories / AutoConfiguration.imports）所需 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+
+    </dependencies>
+
+</project>

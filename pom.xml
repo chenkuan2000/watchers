@@ -35,6 +35,7 @@
         <module>watchers-guava23</module>
 
         <module>watchers-core</module>
+        <module>watchers-spring-boot-starter</module>
 
     </modules>
 
