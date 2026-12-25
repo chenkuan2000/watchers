@@ -167,6 +167,37 @@ public class WatchersRegistrar implements ApplicationContextAware, ApplicationLi
     }
 
     /**
+     * 写入单个条目。走代理的 put，双写窗口期内会同步到新实例
+     */
+    public void put(String cacheName, Object key, Object value) {
+        Objects.requireNonNull(key, "key must not be null");
+        Objects.requireNonNull(value, "value must not be null");
+        AbstractCacheProxy proxy = getCacheProxy(cacheName);
+        try {
+            proxy.getClass().getMethod("put", Object.class, Object.class).invoke(proxy, key, value);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("unsupported cache type, cannot put: " + cacheName, e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to put cache entry: " + cacheName, e);
+        }
+    }
+
+    /**
+     * 批量写入条目。走代理的 putAll，双写窗口期内会同步到新实例
+     */
+    public void putAll(String cacheName, Map<?, ?> entries) {
+        Objects.requireNonNull(entries, "entries must not be null");
+        AbstractCacheProxy proxy = getCacheProxy(cacheName);
+        try {
+            proxy.getClass().getMethod("putAll", Map.class).invoke(proxy, entries);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("unsupported cache type, cannot putAll: " + cacheName, e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("failed to put cache entries: " + cacheName, e);
+        }
+    }
+
+    /**
      * 清空缓存
      */
     public void clearCache(String cacheName) {

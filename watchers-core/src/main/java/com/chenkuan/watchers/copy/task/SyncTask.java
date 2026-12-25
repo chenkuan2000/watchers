@@ -1,10 +1,7 @@
 package com.chenkuan.watchers.copy.task;
 
-import com.chenkuan.watchers.AbstractCaffeineCacheProxy;
-import com.chenkuan.watchers.AbstractGuavaCacheProxy;
 import com.chenkuan.watchers.CacheMirror;
-import com.chenkuan.watchers.copy.mirror.CaffeineCacheMirror;
-import com.chenkuan.watchers.copy.mirror.GuavaCacheMirror;
+import lombok.Data;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,6 +11,7 @@ import java.util.UUID;
  * 缓存同步任务
  * @author kuan
  */
+@Data
 public class SyncTask {
 
     private static final Logger log = LoggerFactory.getLogger(SyncTask.class);
@@ -26,6 +24,10 @@ public class SyncTask {
     private volatile long finishTime;
     private volatile SyncTaskStatus status;
     private volatile CacheMirror<Object, Object> mirror;
+    /**
+     * 失败原因；成功或未结束时为 {@code null}。
+     */
+    private volatile String failureMessage;
 
     public SyncTask(CacheCamp cacheCamp) {
         this.id = UUID.randomUUID().toString().replace("-", "");
@@ -34,55 +36,22 @@ public class SyncTask {
         this.createTime = System.currentTimeMillis();
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public CacheCamp getCacheCamp() {
-        return cacheCamp;
-    }
-
-    public String getCacheName() {
-        return cacheCamp.getCacheName();
-    }
-
-    public CacheMirror<Object, Object> getMirror() {
-        return mirror;
-    }
-
-    public long getCreateTime() {
-        return createTime;
-    }
-
-    public long getStartTime() {
-        return startTime;
-    }
-
-    public long getFinishTime() {
-        return finishTime;
-    }
-
-    public SyncTaskStatus getStatus() {
-        return status;
-    }
-
-
     public void execute() {
         status = SyncTaskStatus.RUNNING;
         startTime = System.currentTimeMillis();
         try {
 
-            //初始化所有需要的数据
-            cacheCamp.init();
+            //数据预处理：定稿同步模式（窗口为 0 则退化）+ 懒创建缓存实例
+            CacheCampUtils.init(cacheCamp);
 
-            //创建缓存镜像，这是一个副本对象，与老缓存实例无关
-            mirror = createMirror();
-
-            //开始数据同步，如果存在窗口期，线程可能会沉睡
+            //创建镜像并执行同步：拷贝、双写、预热窗口都由生效模式的枚举参数决定
+            mirror = CacheCampUtils.createMirror(cacheCamp);
             mirror.sync();
             status = SyncTaskStatus.SUCCESS;
         } catch (Throwable t) {
 
+            failureMessage = t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
             status = SyncTaskStatus.FAILED;
             abortMirror();
             log.error("同步失败! id={}", id, t);
@@ -93,18 +62,6 @@ public class SyncTask {
         } finally {
             finishTime = System.currentTimeMillis();
         }
-    }
-
-    //创建缓存镜像，用于拷贝到新缓存
-    private CacheMirror<Object, Object> createMirror() {
-        if (cacheCamp.getOldProxy() instanceof AbstractCaffeineCacheProxy) {
-            return new CaffeineCacheMirror(cacheCamp);
-        }
-        if (cacheCamp.getOldProxy() instanceof AbstractGuavaCacheProxy) {
-            return new GuavaCacheMirror(cacheCamp);
-        }
-        throw new IllegalStateException("unsupported cache proxy type: "
-                + cacheCamp.getOldProxy().getClass().getName());
     }
 
     private void abortMirror() {

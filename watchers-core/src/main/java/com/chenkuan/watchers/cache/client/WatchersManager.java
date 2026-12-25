@@ -1,19 +1,21 @@
 package com.chenkuan.watchers.cache.client;
 
 import com.chenkuan.watchers.CacheConfig;
+import com.chenkuan.watchers.CacheEntrySnapshot;
 import com.chenkuan.watchers.CacheSnapshot;
 import com.chenkuan.watchers.CacheStatsSnapshot;
 import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.SyncTaskInfo;
-import com.chenkuan.watchers.WatchersClient;
+import com.chenkuan.watchers.api.WatchersClient;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.CacheSyncService;
-import com.chenkuan.watchers.copy.task.SyncTask;
 import com.chenkuan.watchers.watchers.CaffeineWatchers;
 import com.chenkuan.watchers.watchers.GuavaWatchers;
 import com.chenkuan.watchers.watchers.Watchers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -26,45 +28,64 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * {@link WatchersClient} 的启用态实现：查询监控信息、热替换缓存、清理与注销。
+ * {@link WatchersClient} 的实现：查询监控信息、热替换缓存、清理与注销。
  * <p>
- * 只在 {@code watchers.enable=true}（即添加了 {@code @EnableCacheWatchers}）时被注册；
- * 未启用时由 {@link DisabledWatchersClient} 顶替。因此本类不考虑降级分支，
- * 构造参数都是必需依赖，方法体内不再出现「未启用就直接返回」的判空。
+ * 本 Bean <b>始终注册</b>，开关是否打开由 {@link #isEnable} 决定：
+ * 每个方法入口先判断该标记，未启用时直接返回空值/空操作，不触碰任何依赖。
+ * 这样使用方可以无条件注入，不会因为开关关闭而启动失败，
+ * 也不需要额外维护一份降级实现。
  * <p>
- * 对外的契约定义在 {@code watchers-api} 模块的 {@link WatchersClient}，
- * 使用方可以只依赖该接口，而不接触 {@code watchers-core} 及其传递的缓存适配模块。
+ * 依赖用 {@code required = false} 注入：开关关闭时 {@code watchersRegistrar}、
+ * {@code cacheSyncService} 等 Bean 根本不会被注册，若按默认的必需注入会在启动期直接报错。
+ * 因此{@link #isEnable} 的判定依据是「依赖是否齐全」，而不只是配置属性。
+ * <p>
+ * 任务相关查询统一委托给 {@link CacheSyncService}，本类不再直接依赖 TaskManager。
  *
  * @author chenkuan
  */
-public class WatchersManager implements WatchersClient {
+public class WatchersManager implements WatchersClient, InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(WatchersManager.class);
 
+
+    @Autowired(required = false)
+    private WatchersRegistrar watchersRegistrar;
+
+    @Autowired(required = false)
+    private CacheSyncService cacheSyncService;
+
     /**
-     * 未指定同步窗口时的默认值：不等待双写窗口，直接切换。
+     * 是否启用。依赖齐全时才为 {@code true}；开关关闭时依赖不会被注册，这里保持 {@code false}。
      */
-    private static final Duration DEFAULT_SYNC_WINDOW = Duration.ZERO;
+    private volatile boolean isEnable = false;
 
-    private final WatchersRegistrar watchersRegistrar;
-
-    private final CacheSyncService cacheSyncService;
-
-    public WatchersManager(WatchersRegistrar watchersRegistrar, CacheSyncService cacheSyncService) {
-        this.watchersRegistrar = Objects.requireNonNull(watchersRegistrar, "watchersRegistrar");
-        this.cacheSyncService = Objects.requireNonNull(cacheSyncService, "cacheSyncService");
+    @Override
+    public void afterPropertiesSet() {
+        this.isEnable = watchersRegistrar != null && cacheSyncService != null;
+        if (isEnable) {
+            log.debug("watchers enabled, WatchersClient is fully functional");
+        } else {
+            log.info("watchers is not enabled, WatchersClient runs in degraded mode "
+                    + "(queries return empty, operations are no-ops)");
+        }
     }
 
     // ==================== 监控查询 ====================
 
     @Override
     public CacheSnapshot getSnapshot(String cacheName) {
+        if (!isEnable) {
+            return null;
+        }
         Watchers watchers = watchersRegistrar.getWatchers(cacheName);
         return watchers == null ? null : toSnapshot(watchers);
     }
 
     @Override
     public List<CacheSnapshot> listSnapshots() {
+        if (!isEnable) {
+            return Collections.emptyList();
+        }
         return watchersRegistrar.getWatchers().values().stream()
                 .map(this::toSnapshot)
                 .collect(Collectors.toList());
@@ -72,12 +93,18 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public CacheConfig getConfig(String cacheName) {
+        if (!isEnable) {
+            return null;
+        }
         Watchers watchers = watchersRegistrar.getWatchers(cacheName);
         return watchers == null ? null : watchers.getConfig();
     }
 
     @Override
     public List<CacheConfig> listConfigs() {
+        if (!isEnable) {
+            return Collections.emptyList();
+        }
         return watchersRegistrar.getWatchers().values().stream()
                 .map(Watchers::getConfig)
                 .collect(Collectors.toList());
@@ -85,12 +112,18 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public Long getSize(String cacheName) {
+        if (!isEnable) {
+            return null;
+        }
         Watchers watchers = watchersRegistrar.getWatchers(cacheName);
         return watchers == null ? null : watchers.getSize();
     }
 
     @Override
     public Map<String, Long> getSizes() {
+        if (!isEnable) {
+            return Collections.emptyMap();
+        }
         Map<String, Long> sizes = new LinkedHashMap<>();
         for (Map.Entry<String, Watchers> entry : watchersRegistrar.getWatchers().entrySet()) {
             sizes.put(entry.getKey(), entry.getValue().getSize());
@@ -100,7 +133,10 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public CacheStatsSnapshot getStats(String cacheName) {
-        if (cacheName == null || watchersRegistrar.getWatchers(cacheName) == null) {
+        if (!isEnable || cacheName == null) {
+            return null;
+        }
+        if (watchersRegistrar.getWatchers(cacheName) == null) {
             return null;
         }
         return watchersRegistrar.getStats(cacheName);
@@ -108,6 +144,9 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public Map<String, CacheStatsSnapshot> getStats() {
+        if (!isEnable) {
+            return Collections.emptyMap();
+        }
         Map<String, CacheStatsSnapshot> stats = new LinkedHashMap<>();
         for (String cacheName : watchersRegistrar.getWatchers().keySet()) {
             stats.put(cacheName, watchersRegistrar.getStats(cacheName));
@@ -117,30 +156,67 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public String getCacheKind(String cacheName) {
+        if (!isEnable) {
+            return null;
+        }
         Watchers watchers = watchersRegistrar.getWatchers(cacheName);
         return watchers == null ? null : resolveCacheKind(watchers);
     }
 
     @Override
     public Set<String> listCacheNames() {
+        if (!isEnable) {
+            return Collections.emptySet();
+        }
         return Collections.unmodifiableSet(watchersRegistrar.getWatchers().keySet());
     }
 
     @Override
     public int count() {
+        if (!isEnable) {
+            return 0;
+        }
         return watchersRegistrar.getWatchers().size();
     }
 
     @Override
     public boolean existsWatchers(String cacheName) {
-        return cacheName != null && watchersRegistrar.existsWatchers(cacheName);
+        if (!isEnable || cacheName == null) {
+            return false;
+        }
+        return watchersRegistrar.existsWatchers(cacheName);
+    }
+
+    // ==================== 条目内容 ====================
+
+    @Override
+    public List<CacheEntrySnapshot> listEntries(String cacheName, Integer limit) {
+        if (!isEnable || cacheName == null) {
+            return Collections.emptyList();
+        }
+        Watchers watchers = watchersRegistrar.getWatchers(cacheName);
+        if (watchers == null || !watchers.isEntriesReadable()) {
+            return Collections.emptyList();
+        }
+        try {
+            return Collections.unmodifiableList(watchers.readEntries(limit));
+        } catch (RuntimeException e) {
+            // 读内容属于增强能力，不能因为遍历异常让调用方的整个页面失败
+            log.warn("failed to read cache entries, cacheName={}", cacheName, e);
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<CacheEntrySnapshot> listEntries(String cacheName) {
+        return listEntries(cacheName, null);
     }
 
     // ==================== 热替换 ====================
 
     @Override
     public SyncTaskInfo cacheReplace(String cacheName, CacheConfig newCacheConfig, CacheSyncMode mode) {
-        return cacheReplace(cacheName, newCacheConfig, mode, DEFAULT_SYNC_WINDOW);
+        return cacheReplace(cacheName, newCacheConfig, mode, Duration.ZERO);
     }
 
     @Override
@@ -148,30 +224,80 @@ public class WatchersManager implements WatchersClient {
                                      CacheConfig newCacheConfig,
                                      CacheSyncMode mode,
                                      Duration syncWindow) {
+        if (!isEnable) {
+            return null;
+        }
         Objects.requireNonNull(newCacheConfig, "newCacheConfig must not be null");
-        SyncTask task = cacheSyncService.syncReplace(cacheName, newCacheConfig, mode, syncWindow);
-        return task == null ? null : new SyncTaskInfoAdapter(task);
+        return cacheSyncService.syncReplace(cacheName, newCacheConfig, mode, syncWindow);
+    }
+
+    // ==================== 写入与 key 查询 ====================
+
+    @Override
+    public void add(String cacheName, Object key, Object value) {
+        if (!isEnable) {
+            return;
+        }
+        watchersRegistrar.put(cacheName, key, value);
+    }
+
+    @Override
+    public void addAll(String cacheName, Map<?, ?> entries) {
+        if (!isEnable) {
+            return;
+        }
+        watchersRegistrar.putAll(cacheName, entries);
+    }
+
+    @Override
+    public Set<Object> listKeys(String cacheName) {
+        if (!isEnable || cacheName == null) {
+            return Collections.emptySet();
+        }
+        Watchers watchers = watchersRegistrar.getWatchers(cacheName);
+        if (watchers == null || !watchers.isEntriesReadable()) {
+            return Collections.emptySet();
+        }
+        try {
+            return watchers.readKeys();
+        } catch (RuntimeException e) {
+            // 与 listEntries 相同的兜底：读内容失败不能拖垮调用方
+            log.warn("failed to read cache keys, cacheName={}", cacheName, e);
+            return Collections.emptySet();
+        }
     }
 
     // ==================== 失效与清理 ====================
 
     @Override
     public void invalidate(String cacheName, Object key) {
+        if (!isEnable) {
+            return;
+        }
         watchersRegistrar.invalidate(cacheName, key);
     }
 
     @Override
     public void invalidateAll(String cacheName, Iterable<?> keys) {
+        if (!isEnable) {
+            return;
+        }
         watchersRegistrar.invalidateAll(cacheName, keys);
     }
 
     @Override
     public void clearCache(String cacheName) {
+        if (!isEnable) {
+            return;
+        }
         watchersRegistrar.clearCache(cacheName);
     }
 
     @Override
     public void clearAll() {
+        if (!isEnable) {
+            return;
+        }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
             watchersRegistrar.clearCache(cacheName);
         }
@@ -179,11 +305,17 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public void cleanUp(String cacheName) {
+        if (!isEnable) {
+            return;
+        }
         watchersRegistrar.cleanUp(cacheName);
     }
 
     @Override
     public void cleanUpAll() {
+        if (!isEnable) {
+            return;
+        }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
             watchersRegistrar.cleanUp(cacheName);
         }
@@ -193,14 +325,38 @@ public class WatchersManager implements WatchersClient {
 
     @Override
     public void removeWatchers(String cacheName) {
+        if (!isEnable) {
+            return;
+        }
         watchersRegistrar.removeWatchers(cacheName);
     }
 
     @Override
     public void removeAllWatchers() {
+        if (!isEnable) {
+            return;
+        }
         for (String cacheName : new ArrayList<>(listCacheNames())) {
             watchersRegistrar.removeWatchers(cacheName);
         }
+    }
+
+    // ==================== 任务查询 ====================
+
+    @Override
+    public SyncTaskInfo getTask(String taskId) {
+        if (!isEnable) {
+            return null;
+        }
+        return cacheSyncService.getTask(taskId);
+    }
+
+    @Override
+    public List<SyncTaskInfo> listTasks() {
+        if (!isEnable) {
+            return Collections.emptyList();
+        }
+        return cacheSyncService.listTasks();
     }
 
     // ==================== 内部辅助 ====================

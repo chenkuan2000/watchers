@@ -22,7 +22,7 @@ public class GuavaCacheMirror extends AbstractCacheMirror {
     }
 
     @Override
-    protected void copyEntries() {
+    public void copyEntries() {
         Map<Object, Object> snapshot = oldCache.asMap();
         if (snapshot == null || snapshot.isEmpty()) {
             return;

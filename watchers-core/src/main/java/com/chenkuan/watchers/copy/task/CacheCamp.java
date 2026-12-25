@@ -9,6 +9,9 @@ import java.time.Duration;
 
 /**
  * 缓存集中营：同步相关参数与运行时实例统一存放，便于管理与回溯。
+ * <p>
+ * 这里只存数据，不做任何动作：初始化、模式预处理、镜像创建统一由
+ * {@link CacheCampUtils} 负责，避免数据载体自身夹带流程逻辑。
  *
  * @author kuan
  */
@@ -16,9 +19,14 @@ public class CacheCamp {
 
     private final String cacheName;
     private final CacheConfig newConfig;
-    private final CacheSyncMode mode;
     private final Duration syncWindow;
     private final WatchersRegistrar watchersRegistrar;
+
+    /**
+     * 实际生效的同步模式。提交时是调用方指定的模式，
+     * 预处理阶段按预热窗口退化后回写，之后不再变化
+     */
+    private CacheSyncMode mode;
 
     private AbstractCacheProxy oldProxy;
     private Object oldCache;
@@ -36,13 +44,6 @@ public class CacheCamp {
         this.watchersRegistrar = watchersRegistrar;
     }
 
-    //懒创建，将所有缓存实例的操作放到同步之前，保证数据没有被中间过程篡改
-    public void init() {
-        this.oldProxy = watchersRegistrar.getCacheProxy(cacheName);
-        this.newCache = watchersRegistrar.createCacheInstance(cacheName, newConfig);
-        this.oldCache = oldProxy.getExample();
-    }
-
     public String getCacheName() {
         return cacheName;
     }
@@ -53,6 +54,13 @@ public class CacheCamp {
 
     public CacheSyncMode getMode() {
         return mode;
+    }
+
+    /**
+     * 仅供 {@link CacheCampUtils} 在预处理阶段回写生效模式
+     */
+    void setMode(CacheSyncMode mode) {
+        this.mode = mode;
     }
 
     public Duration getSyncWindow() {
@@ -67,11 +75,32 @@ public class CacheCamp {
         return oldProxy;
     }
 
+    /**
+     * 仅供 {@link CacheCampUtils} 在初始化阶段回填
+     */
+    void setOldProxy(AbstractCacheProxy oldProxy) {
+        this.oldProxy = oldProxy;
+    }
+
     public Object getOldCache() {
         return oldCache;
     }
 
+    /**
+     * 仅供 {@link CacheCampUtils} 在初始化阶段回填
+     */
+    void setOldCache(Object oldCache) {
+        this.oldCache = oldCache;
+    }
+
     public Object getNewCache() {
         return newCache;
+    }
+
+    /**
+     * 仅供 {@link CacheCampUtils} 在初始化阶段回填
+     */
+    void setNewCache(Object newCache) {
+        this.newCache = newCache;
     }
 }

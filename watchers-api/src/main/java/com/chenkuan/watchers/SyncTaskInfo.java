@@ -56,4 +56,12 @@ public interface SyncTaskInfo {
      * 任务结束时间戳（毫秒）；未结束时为 {@code 0}。
      */
     long getFinishTime();
+
+    /**
+     * 失败原因；仅 {@link SyncStatus#FAILED} 时非 {@code null}。
+     * <p>
+     * 异步任务失败后，调用方如果只能拿到「失败了」而不知道原因，
+     * 排查成本会很高，所以这里把异常摘要一并暴露。
+     */
+    String getFailureMessage();
 }

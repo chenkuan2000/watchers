@@ -2,12 +2,25 @@ package com.chenkuan.watchers.watchers;
 
 
 import com.chenkuan.watchers.CacheConfig;
+import com.chenkuan.watchers.CacheEntrySnapshot;
 import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Policy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.TimeUnit;
 
 /**
+ * Caffeine 缓存的监控视图。
+ * <p>
+ * 持有的 {@code caffeineCache} 是 watchers 代理实例，因此热替换后读到的始终是当前生效的缓存，
+ * 不会读到被替换掉的旧实例。
+ *
  * @author chenkuan
  */
-
 
 public class CaffeineWatchers extends Watchers {
 
@@ -36,4 +49,80 @@ public class CaffeineWatchers extends Watchers {
         return cacheConfig;
     }
 
+    @Override
+    public boolean isEntriesReadable() {
+        return true;
+    }
+
+    /**
+     * 遍历读取条目，并尽量给出剩余过期时间。
+     * <p>
+     * 两个实现细节：
+     * <ol>
+     *   <li>用 {@code asMap()} 而不是 {@code getIfPresent}：后者会累加命中/未命中统计，
+     *       遍历一次就把统计打乱，页面上的命中率会失真。</li>
+     *   <li>固定 {@code expireAfterWrite} 的缓存 {@code policy().expireVariably()} 为空，
+     *       只能用「配置的 TTL - ageOf(key)」反推剩余时间；两者都拿不到时返回 {@code null}，
+     *       即 TTL 不可知，而不是假装 0。</li>
+     * </ol>
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<CacheEntrySnapshot> readEntries(Integer limit) {
+        Map<Object, Object> asMap = ((Cache<Object, Object>) caffeineCache).asMap();
+        Policy<Object, Object> policy = ((Cache<Object, Object>) caffeineCache).policy();
+
+        Optional<Policy.Expiration<Object, Object>> fixed = policy.expireAfterWrite();
+        Optional<Policy.VarExpiration<Object, Object>> variable = policy.expireVariably();
+
+        long configuredTtlMillis = fixed
+                .map(expiration -> expiration.getExpiresAfter(TimeUnit.MILLISECONDS))
+                .orElse(-1L);
+
+        int cap = (limit == null || limit <= 0) ? Integer.MAX_VALUE : limit;
+        List<CacheEntrySnapshot> entries = new ArrayList<>();
+
+        for (Object key : asMap.keySet()) {
+            if (entries.size() >= cap) {
+                break;
+            }
+            Object value = asMap.get(key);
+            // 遍历与读取之间可能刚好到期被淘汰
+            if (value == null) {
+                continue;
+            }
+            entries.add(new CacheEntrySnapshot(key, value,
+                    remainingTtl(policy, fixed, variable, key, configuredTtlMillis),
+                    configuredTtlMillis));
+        }
+        return entries;
+    }
+
+    /**
+     * 只读遍历 key。用 {@code asMap().keySet()} 的拷贝，不累加命中/未命中统计，
+     * 也避免调用方拿到活视图后误改缓存。
+     */
+    @Override
+    public java.util.Set<Object> readKeys() {
+        return java.util.Collections.unmodifiableSet(
+                new java.util.LinkedHashSet<>(caffeineCache.asMap().keySet()));
+    }
+
+    private Long remainingTtl(Policy<Object, Object> policy,
+                              Optional<Policy.Expiration<Object, Object>> fixed,
+                              Optional<Policy.VarExpiration<Object, Object>> variable,
+                              Object key,
+                              long configuredTtlMillis) {
+        if (fixed.isPresent()) {
+            OptionalLong age = fixed.get().ageOf(key, TimeUnit.MILLISECONDS);
+            return age.isPresent()
+                    ? Math.max(0L, configuredTtlMillis - age.getAsLong())
+                    : null;
+        }
+        if (variable.isPresent()) {
+            OptionalLong left = variable.get().getExpiresAfter(key, TimeUnit.MILLISECONDS);
+            return left.isPresent() ? Math.max(0L, left.getAsLong()) : null;
+        }
+        return null;
+    }
 }

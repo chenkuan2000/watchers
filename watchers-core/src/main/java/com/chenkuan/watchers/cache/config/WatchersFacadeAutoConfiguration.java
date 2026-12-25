@@ -1,22 +1,23 @@
 package com.chenkuan.watchers.cache.config;
 
-import com.chenkuan.watchers.WatchersClient;
-import com.chenkuan.watchers.cache.client.DisabledWatchersClient;
+import com.chenkuan.watchers.api.WatchersClient;
 import com.chenkuan.watchers.cache.client.WatchersManager;
-import com.chenkuan.watchers.cache.starter.EnableCacheWatchersRegistrar;
-import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
-import com.chenkuan.watchers.copy.CacheSyncService;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 注册 {@link WatchersClient} 门面，保证该 Bean <b>在任何情况下都存在于容器中</b>：
+ * 注册 {@link WatchersClient} 门面。
+ * <p>
+ * 该 Bean <b>无条件注册</b>，不再按开关区分实现：开关状态由
+ * {@link WatchersManager#afterPropertiesSet()} 内部判定，
+ * 未启用时各方法直接返回空值/空操作。
+ * <p>
+ * 这样做的代价与收益：
  * <ul>
- *     <li>已启用（{@code watchers.enable=true}）：注册真实实现 {@link WatchersManager}；</li>
- *     <li>未启用：注册降级实现 {@link DisabledWatchersClient}。</li>
+ *     <li>收益：只有一份实现，降级逻辑集中在一处判断，不会出现两份实现行为不一致；</li>
+ *     <li>代价：{@link WatchersManager} 的依赖必须用 {@code required = false} 注入，
+ *         因为开关关闭时它们不会被注册。</li>
  * </ul>
- * 这样使用方可以无条件 {@code @Autowired WatchersClient}，不会因为开关关闭而启动失败。
  *
  * @author chenkuan
  */
@@ -24,25 +25,11 @@ import org.springframework.context.annotation.Configuration;
 public class WatchersFacadeAutoConfiguration {
 
     /**
-     * 已启用：真实门面。
-     * <p>
      * 方法返回类型故意声明为 {@link WatchersClient} 而不是 {@link WatchersManager}，
-     * 避免使用方按具体类型注入后无法切换降级实现。
+     * 引导使用方按接口注入，避免耦合具体实现。
      */
     @Bean("watchersManager")
-    @ConditionalOnProperty(name = EnableCacheWatchersRegistrar.ENABLED_PROPERTY, havingValue = "true")
-    public WatchersClient watchersManager(WatchersRegistrar watchersRegistrar,
-                                          CacheSyncService cacheSyncService) {
-        return new WatchersManager(watchersRegistrar, cacheSyncService);
-    }
-
-    /**
-     * 未启用：降级门面。属性缺失（未加注解）或显式非 true 时生效。
-     */
-    @Bean("watchersManager")
-    @ConditionalOnProperty(name = EnableCacheWatchersRegistrar.ENABLED_PROPERTY,
-            havingValue = "false", matchIfMissing = true)
-    public WatchersClient disabledWatchersManager() {
-        return DisabledWatchersClient.INSTANCE;
+    public WatchersClient watchersManager() {
+        return new WatchersManager();
     }
 }

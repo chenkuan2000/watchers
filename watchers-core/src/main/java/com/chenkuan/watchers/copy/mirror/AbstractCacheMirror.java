@@ -3,16 +3,17 @@ package com.chenkuan.watchers.copy.mirror;
 import com.chenkuan.watchers.CacheMirror;
 import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.copy.task.CacheCamp;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.chenkuan.watchers.copy.template.SyncTemplateFactory;
 
-import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
+ * 缓存镜像：持有新旧实例，提供同步所需的原子操作（拷贝、双写、等待、驱逐、替换）。
+ * 流程编排交给模式对应的同步模板，本类不做任何模式判断。
+ *
  * @author chenkuan
  */
 public abstract class AbstractCacheMirror implements CacheMirror<Object, Object> {
@@ -31,94 +32,48 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         return cacheCamp.getMode();
     }
 
+    /**
+     * 第一步从工厂取出模式对应的模板实现，然后交给模板按固定骨架逐步回调本镜像的操作。
+     * <p>
+     * 模式已在 {@code CacheCampUtils.init} 的预处理阶段定稿（窗口为 0 时已退化），
+     * 这里不再有任何模式判断。
+     */
     @Override
     public void sync() {
-        CacheSyncMode mode = cacheCamp.getMode();
-        switch (mode) {
-            case SNAPSHOT:
-                doSnapshot();
-                break;
-            case INCREMENTAL:
-                doIncremental();
-                break;
-            case FULL:
-                doFull();
-                break;
-            case REALTIME:
-                doRealtime();
-                break;
-            case REALTIME_CONSISTENT:
-                /*
-                废弃，几乎无法维护，并发/性能/准确度/TTL判断
-                核心困难点：
-                1、TTL无法拷贝，堆顶即将过期的key无法处理
-                2、老key被删，新key写入，并发问题无法解决。加锁后串行化已尝试，不可行，性能暴跌，吞吐不到原来的十分之一
-                 */
-                doRealtime();
-                break;
-            default:
-                throw new IllegalArgumentException("unsupported sync mode: " + mode);
+        SyncTemplateFactory.get(cacheCamp.getMode()).execute(this);
+    }
+
+    /**
+     * 开启双写：把旧实例的新写入同步到本镜像的新实例
+     */
+    public void startDualWrite() {
+        cacheCamp.getOldProxy().startSync(this);
+    }
+
+    /**
+     * 摘除双写。无论同步成败都要执行，避免旧代理一直往新实例写
+     */
+    public void stopDualWrite() {
+        cacheCamp.getOldProxy().stopSync();
+    }
+
+    /**
+     * 等待预热窗口。窗口为 0 时模式已在预处理阶段退化为不等待的形态，
+     * 因此走到这里必然有有效窗口
+     */
+    public void awaitSyncWindow() {
+        try {
+            Thread.sleep(cacheCamp.getSyncWindow().toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("同步等待失败", e);
         }
     }
 
-    private void doSnapshot() {
-
-        //拷贝key
-        copyEntries();
-
-        //替换缓存实例
-        replaceCache();
-    }
-
-    private void doIncremental() {
-
-        //开启双写
-        cacheCamp.getOldProxy().startSync(this);
-
-        // 窗口期内双写新写入；到期后切换实例。可用 stopSync / 新任务覆盖的方式提前结束业务侧等待。
-        Duration syncWindow = cacheCamp.getSyncWindow();
-        if (syncWindow != null && !syncWindow.isNegative() && !syncWindow.isZero()) {
-            try {
-                Thread.sleep(syncWindow.toMillis());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                cacheCamp.getOldProxy().stopSync();
-                throw new IllegalStateException("同步等待失败", e);
-            }
-        }
-
-        //替换缓存实例
-        replaceCache();
-    }
-
-    private void doFull() {
-
-        //开启双写
-        cacheCamp.getOldProxy().startSync(this);
-
-        //拷贝key
-        copyEntries();
-
-        //替换缓存实例
-        replaceCache();
-    }
-
-    private void doRealtime() {
-
-        //开启双写
-        cacheCamp.getOldProxy().startSync(this);
-
-        //拷贝key
-        copyEntries();
-
-        //后置校验，清理过期的key
-        cleanExpiredEntries();
-
-        //替换缓存实例
-        replaceCache();
-    }
-
-    private void cleanExpiredEntries() {
+    /**
+     * 驱逐新实例中已过期的条目（仅废弃的实时模式使用）
+     */
+    public void cleanExpiredEntries() {
 
         //先让堆顶已经过期的key删掉，落盘
         cleanUpBoth();
@@ -130,13 +85,15 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         }
     }
 
-    private void replaceCache() {
+    /**
+     * 替换缓存实例，后续读写落到新实例。只在同步全部成功后调用
+     */
+    public void replaceCache() {
         cacheCamp.getWatchersRegistrar().replaceCache(
                 cacheCamp.getCacheName(),
                 cacheCamp.getNewConfig(),
                 cacheCamp.getNewCache()
         );
-        cacheCamp.getOldProxy().stopSync();
     }
 
     @Override
@@ -164,7 +121,10 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         invalidateAllNew();
     }
 
-    protected abstract void copyEntries();
+    /**
+     * 拷贝旧实例当前的存量数据到新实例。由同步模板调用，故为 public
+     */
+    public abstract void copyEntries();
 
     protected abstract void putToNew(Object key, Object value);
 
