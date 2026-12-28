@@ -74,9 +74,10 @@ public class Caffeine3CacheMirror extends AbstractCaffeineCacheMirror {
     }
 
     /**
-     * TTL 基准以旧缓存为准：取旧缓存写过期 TTL（配置值），无写过期时取访问过期 TTL；
+     * TTL 基准以旧缓存为准：同时配置写过期与访问过期时取两者中较小的过期时长
+     * （Caffeine 实际生效的过期时间为二者较短者），只配置其一时取该值；
      * 缓冲期按写入时刻起算，访问过期下读取续期带来的偏差属已知边界；
-     * 都拿不到时回退新配置 TTL（写过期优先，其次访问过期），仍不可知返回 -1
+     * 都拿不到时回退新配置 TTL（同时配置时取较小值），仍不可知返回 -1
      */
     @Override
     protected long bufferTtlBaselineMillis() {
@@ -125,16 +126,21 @@ public class Caffeine3CacheMirror extends AbstractCaffeineCacheMirror {
     }
 
     /**
-     * 读固定策略配置的 TTL（毫秒）；写过期优先，其次访问过期，都没有返回 null
+     * 读固定策略配置的 TTL（毫秒）；写过期与访问过期同时配置时取较小值
+     * （与 Caffeine 实际生效的过期时长一致，条目存活时间由先到期的一方决定），
+     * 只配置其一时取该值，都没有返回 null
      */
     private static Long configuredTtlOf(Policy.FixedExpiration<Object, Object> writePolicy,
                                         Policy.FixedExpiration<Object, Object> accessPolicy) {
-        if (writePolicy != null) {
-            return writePolicy.getExpiresAfter(TimeUnit.MILLISECONDS);
+        Long writeTtl = writePolicy == null
+                ? null
+                : writePolicy.getExpiresAfter(TimeUnit.MILLISECONDS);
+        Long accessTtl = accessPolicy == null
+                ? null
+                : accessPolicy.getExpiresAfter(TimeUnit.MILLISECONDS);
+        if (writeTtl != null && accessTtl != null) {
+            return Math.min(writeTtl, accessTtl);
         }
-        if (accessPolicy != null) {
-            return accessPolicy.getExpiresAfter(TimeUnit.MILLISECONDS);
-        }
-        return null;
+        return writeTtl != null ? writeTtl : accessTtl;
     }
 }

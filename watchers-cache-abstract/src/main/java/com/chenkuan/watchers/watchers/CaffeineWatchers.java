@@ -72,16 +72,25 @@ public class CaffeineWatchers extends Watchers {
         Map<Object, Object> asMap = ((Cache<Object, Object>) caffeineCache).asMap();
         Policy<Object, Object> policy = ((Cache<Object, Object>) caffeineCache).policy();
 
-        Optional<Policy.Expiration<Object, Object>> fixed = policy.expireAfterWrite();
-        if (!fixed.isPresent()) {
-            //访问过期下读也会刷新过期时间，同样能按「配置 TTL - age」反推剩余时间
-            fixed = policy.expireAfterAccess();
-        }
+        Optional<Policy.Expiration<Object, Object>> writeFixed = policy.expireAfterWrite();
+        Optional<Policy.Expiration<Object, Object>> accessFixed = policy.expireAfterAccess();
         Optional<Policy.VarExpiration<Object, Object>> variable = policy.expireVariably();
 
-        long configuredTtlMillis = fixed
+        //同时配置写过期与访问过期时，剩余存活时间取两者中较短者（与 Caffeine 实际生效语义一致）
+        long writeTtlMillis = writeFixed
                 .map(expiration -> expiration.getExpiresAfter(TimeUnit.MILLISECONDS))
                 .orElse(-1L);
+        long accessTtlMillis = accessFixed
+                .map(expiration -> expiration.getExpiresAfter(TimeUnit.MILLISECONDS))
+                .orElse(-1L);
+        long configuredTtlMillis;
+        if (writeTtlMillis > 0 && accessTtlMillis > 0) {
+            configuredTtlMillis = Math.min(writeTtlMillis, accessTtlMillis);
+        } else if (writeTtlMillis > 0) {
+            configuredTtlMillis = writeTtlMillis;
+        } else {
+            configuredTtlMillis = accessTtlMillis;
+        }
 
         int cap = (limit == null || limit <= 0) ? Integer.MAX_VALUE : limit;
         List<CacheEntrySnapshot> entries = new ArrayList<>();
@@ -96,11 +105,13 @@ public class CaffeineWatchers extends Watchers {
                 continue;
             }
             entries.add(new CacheEntrySnapshot(key, value,
-                    remainingTtl(policy, fixed, variable, key, configuredTtlMillis),
+                    remainingTtl(policy, writeFixed, accessFixed, variable,
+                            key, writeTtlMillis, accessTtlMillis),
                     configuredTtlMillis));
         }
         return entries;
     }
+
 
     /**
      * 只读遍历 key。用 {@code asMap().keySet()} 的拷贝，不累加命中/未命中统计，
@@ -113,20 +124,38 @@ public class CaffeineWatchers extends Watchers {
     }
 
     private Long remainingTtl(Policy<Object, Object> policy,
-                              Optional<Policy.Expiration<Object, Object>> fixed,
+                              Optional<Policy.Expiration<Object, Object>> writeFixed,
+                              Optional<Policy.Expiration<Object, Object>> accessFixed,
                               Optional<Policy.VarExpiration<Object, Object>> variable,
                               Object key,
-                              long configuredTtlMillis) {
-        if (fixed.isPresent()) {
-            OptionalLong age = fixed.get().ageOf(key, TimeUnit.MILLISECONDS);
-            return age.isPresent()
-                    ? Math.max(0L, configuredTtlMillis - age.getAsLong())
-                    : null;
+                              long writeTtlMillis,
+                              long accessTtlMillis) {
+        //同时配置两种固定过期时，剩余时间取两者中较小值（任一方先到期即过期）
+        Long writeRemaining = fixedRemaining(writeFixed, key, writeTtlMillis);
+        Long accessRemaining = fixedRemaining(accessFixed, key, accessTtlMillis);
+        if (writeRemaining != null && accessRemaining != null) {
+            return Math.max(0L, Math.min(writeRemaining, accessRemaining));
+        }
+        if (writeRemaining != null) {
+            return writeRemaining;
+        }
+        if (accessRemaining != null) {
+            return accessRemaining;
         }
         if (variable.isPresent()) {
             OptionalLong left = variable.get().getExpiresAfter(key, TimeUnit.MILLISECONDS);
             return left.isPresent() ? Math.max(0L, left.getAsLong()) : null;
         }
         return null;
+    }
+
+    private Long fixedRemaining(Optional<Policy.Expiration<Object, Object>> fixed,
+                                Object key,
+                                long ttlMillis) {
+        if (!fixed.isPresent() || ttlMillis <= 0) {
+            return null;
+        }
+        OptionalLong age = fixed.get().ageOf(key, TimeUnit.MILLISECONDS);
+        return age.isPresent() ? Math.max(0L, ttlMillis - age.getAsLong()) : null;
     }
 }

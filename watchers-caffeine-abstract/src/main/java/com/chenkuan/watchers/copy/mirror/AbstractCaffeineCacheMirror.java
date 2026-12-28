@@ -3,6 +3,7 @@ package com.chenkuan.watchers.copy.mirror;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Policy;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentMap;
@@ -137,15 +138,21 @@ public abstract class AbstractCaffeineCacheMirror extends AbstractCacheMirror {
     }
 
     /**
-     * TTL 基准回退链的最后一环：新配置的写过期优先，其次访问过期，都未配置返回 -1（不可知）。
+     * TTL 基准回退链的最后一环：新配置同时存在写过期与访问过期时取两者较小值
+     * （与 Caffeine 实际生效的过期时长一致），只配置其一时取该值，都未配置返回 -1（不可知）。
      * 旧实例自身的 TTL 能否读取由子类决定（3.x 可读固定策略配置，2.x 不读）
      */
     protected long newConfigTtlBaselineMillis() {
-        if (cacheCamp.getNewConfig().getExpireAfterWrite() != null) {
-            return cacheCamp.getNewConfig().getExpireAfterWrite().toMillis();
+        Duration writeTtl = cacheCamp.getNewConfig().getExpireAfterWrite();
+        Duration accessTtl = cacheCamp.getNewConfig().getExpireAfterAccess();
+        if (writeTtl != null && accessTtl != null) {
+            return Math.min(writeTtl.toMillis(), accessTtl.toMillis());
         }
-        if (cacheCamp.getNewConfig().getExpireAfterAccess() != null) {
-            return cacheCamp.getNewConfig().getExpireAfterAccess().toMillis();
+        if (writeTtl != null) {
+            return writeTtl.toMillis();
+        }
+        if (accessTtl != null) {
+            return accessTtl.toMillis();
         }
         return -1L;
     }

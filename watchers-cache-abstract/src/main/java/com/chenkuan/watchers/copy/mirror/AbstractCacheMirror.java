@@ -11,17 +11,19 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 缓存镜像：持有新旧实例，提供同步所需的原子操作（拷贝、双写、等待、替换），
  * 以及 REALTIME 系列的临时缓冲（写、删都登记，回放时按停留时间计算剩余 TTL）。
- * 流程编排交给模式对应的同步模板，本类不做任何模式判断。
+ * 流程编排交给模式对应的同步模板，本类不做任何模式分支判断。
  * <p>
- * 通用缓冲/阶段逻辑与缓存实现无关，放在抽象层；
+ * 通用缓冲逻辑与缓存实现无关，放在抽象层；
  * Caffeine / Guava 的拷贝与原语操作由各版本模块的子类提供。
  * 本类只依赖 {@link MirrorContext}，不依赖任务编排层的具体类型。
  * <p>
- * 镜像有三个工作阶段：
+ * 业务写行为完全由 {@link CacheSyncMode} 推导，不再维护显式阶段状态：
  * <ul>
- *   <li>{@code DIRECT}：业务写直接落新实例（FULL / INCREMENTAL 的双写）；</li>
- *   <li>{@code CAPTURE}：业务写只登记临时缓冲，不直写新实例（REALTIME 拷贝期）；</li>
- *   <li>{@code TRIPLE}：三重写——旧缓存（代理本身）+ 新实例 + 临时缓冲（REALTIME 窗口期）。</li>
+ *   <li>需要双写但不保留 TTL（FULL / INCREMENTAL）：业务写直接落新实例；</li>
+ *   <li>需要双写且保留 TTL（REALTIME / REALTIME_CONSISTENT，即
+ *       {@code isNeedDualWrite() && isPreserveTtl()}）：启用临时缓冲。
+ *       首次回放前（回放次数为 0，拷贝期）业务写只登记缓冲；
+ *       首次回放后（回放次数 &gt; 0，窗口期）业务写同时落新实例与临时缓冲。</li>
  * </ul>
  * 缓冲内部的复合操作（登记 / 清空 / 排干）用缓冲自身的内部锁保证一致，
  * 这不是代理的业务写锁，临界区只有内存 Map 操作，不包裹缓存读写。
@@ -33,11 +35,10 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
     protected final MirrorContext cacheCamp;
 
     /**
-     * 镜像工作阶段
+     * 临时缓冲已回放的次数：仅 REALTIME 系列使用。
+     * 0 表示拷贝期（业务写只登记缓冲），&gt; 0 表示已完成交接、进入三重写期。
      */
-    private enum Phase { DIRECT, CAPTURE, TRIPLE }
-
-    private volatile Phase phase = Phase.DIRECT;
+    private volatile int replayCount;
 
     /**
      * 临时缓冲的内部锁：只保护缓冲 Map 的复合操作，不包裹缓存读写
@@ -69,19 +70,19 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
     }
 
     /**
-     * 开启双写：把旧实例的新写入直接同步到新实例（DIRECT 阶段）
+     * 开启双写：把旧实例的新写入直接同步到新实例
      */
     public void startDualWrite() {
-        phase = Phase.DIRECT;
+        replayCount = 0;
         cacheCamp.getOldProxy().startSync(this);
     }
 
     /**
-     * 开启捕获：注册镜像并进入 CAPTURE 阶段，业务写（含删除）只登记临时缓冲，
+     * 开启捕获：注册镜像并开始缓冲期，业务写（含删除）只登记临时缓冲，
      * 不直写新实例。REALTIME 系列拷贝期使用
      */
     public void startCapture() {
-        phase = Phase.CAPTURE;
+        replayCount = 0;
         cacheCamp.getOldProxy().startSync(this);
     }
 
@@ -126,6 +127,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         boolean clear;
         synchronized (bufferLock) {
             if (buffer.isEmpty() && !pendingClear) {
+                replayCount++;
                 return;
             }
             snapshot = new HashMap<>(buffer);
@@ -158,19 +160,19 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
                 putToNewWithTtl(entry.getKey(), write.value, remaining);
             }
         }
+        replayCount++;
     }
 
     /**
-     * 交接为三重写：先把缓冲残余回放干净，再切换到 TRIPLE 阶段。
+     * 交接为三重写：先把缓冲残余回放干净（首次回放后写行为自动进入三重写），
      * 之后业务写同时落旧缓存（代理本身）、新实例与临时缓冲
      */
     public void enableTripleWrite() {
         flushBuffer();
-        phase = Phase.TRIPLE;
     }
 
     /**
-     * 丢弃临时缓冲并回到 DIRECT 阶段。成功收尾与失败清理都要调用，
+     * 丢弃临时缓冲并回到初始状态（回放次数归零）。成功收尾与失败清理都要调用，
      * 避免缓冲长期持有业务 value 的强引用
      */
     public void discardBuffer() {
@@ -178,7 +180,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
             buffer.clear();
             pendingClear = false;
         }
-        phase = Phase.DIRECT;
+        replayCount = 0;
     }
 
     /**
@@ -189,21 +191,26 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         cacheCamp.replaceCache();
     }
 
+    /**
+     * 是否启用临时缓冲：需要双写且需要保留 TTL 的模式（REALTIME 系列）
+     */
+    private boolean buffered() {
+        CacheSyncMode mode = cacheCamp.getMode();
+        return mode.isNeedDualWrite() && mode.isPreserveTtl();
+    }
+
     @Override
     public void afterPut(Object key, Object value) {
-        Phase current = phase;
-        if (current == Phase.CAPTURE) {
-            synchronized (bufferLock) {
-                buffer.put(key, new BufferedWrite(value, System.nanoTime()));
-            }
+        if (!buffered()) {
+            putToNew(key, value);
+            return;
+        }
+        if (replayCount == 0) {
+            record(key, value);
             return;
         }
         putToNew(key, value);
-        if (current == Phase.TRIPLE) {
-            synchronized (bufferLock) {
-                buffer.put(key, new BufferedWrite(value, System.nanoTime()));
-            }
-        }
+        record(key, value);
     }
 
     @Override
@@ -215,19 +222,16 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
 
     @Override
     public void afterInvalidate(Object key) {
-        Phase current = phase;
-        if (current == Phase.CAPTURE) {
-            synchronized (bufferLock) {
-                buffer.put(key, new BufferedWrite(null, System.nanoTime()));
-            }
+        if (!buffered()) {
+            invalidateNew(key);
+            return;
+        }
+        if (replayCount == 0) {
+            record(key, null);
             return;
         }
         invalidateNew(key);
-        if (current == Phase.TRIPLE) {
-            synchronized (bufferLock) {
-                buffer.put(key, new BufferedWrite(null, System.nanoTime()));
-            }
-        }
+        record(key, null);
     }
 
     @Override
@@ -239,20 +243,34 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
 
     @Override
     public void afterInvalidateAll() {
-        Phase current = phase;
-        if (current == Phase.CAPTURE) {
-            synchronized (bufferLock) {
-                buffer.clear();
-                pendingClear = true;
-            }
+        if (!buffered()) {
+            invalidateAllNew();
+            return;
+        }
+        if (replayCount == 0) {
+            recordClear();
             return;
         }
         invalidateAllNew();
-        if (current == Phase.TRIPLE) {
-            synchronized (bufferLock) {
-                buffer.clear();
-                pendingClear = true;
-            }
+        recordClear();
+    }
+
+    /**
+     * 登记一次写入/删除标记到临时缓冲
+     */
+    private void record(Object key, Object value) {
+        synchronized (bufferLock) {
+            buffer.put(key, new BufferedWrite(value, System.nanoTime()));
+        }
+    }
+
+    /**
+     * 登记一次整体清空到临时缓冲
+     */
+    private void recordClear() {
+        synchronized (bufferLock) {
+            buffer.clear();
+            pendingClear = true;
         }
     }
 

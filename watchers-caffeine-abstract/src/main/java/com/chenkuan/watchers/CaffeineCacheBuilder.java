@@ -7,6 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 
+import java.time.Duration;
+
 /**
  * Caffeine 缓存实例构建器的公共骨架：容量、过期、统计等两版本一致的构建参数在此收口。
  * <p>
@@ -63,21 +65,28 @@ public abstract class CaffeineCacheBuilder implements CacheExampleBuilder, Initi
             log.warn("cache [{}] uses expireVariably; hot-replace cannot restore custom Expiry and will use fixed TTL if present",
                     cacheConfig.getCacheName());
         }
-        if (cacheConfig.getExpireAfterAccess() != null) {
-            if (perKeyTtl) {
-                //语义等价 expireAfterAccess：创建/更新/读取均重置为配置 TTL；
-                //同时获得 Policy.VarExpiration 的按 key TTL 能力
-                builder.expireAfter(CaffeineTtlExpiry.of(cacheConfig.getExpireAfterAccess(), true));
-            } else {
+        if (perKeyTtl) {
+            //以自定义 Expiry 表达过期策略，同时获得 Policy.VarExpiration 的按 key TTL 能力；
+            //Caffeine 只允许设置一次 Expiry，写/访问同时配置时需合并为一个组合 Expiry
+            Duration writeTtl = cacheConfig.getExpireAfterWrite();
+            Duration accessTtl = cacheConfig.getExpireAfterAccess();
+            if (writeTtl != null && accessTtl != null) {
+                CaffeineTtlExpiry.CombinedExpiry combined = CaffeineTtlExpiry.combined(writeTtl, accessTtl);
+                builder.expireAfter(combined);
+                //条目移除时清理写到期时刻，避免长期运行后 map 残留已过期 key
+                builder.removalListener((key, value, cause) -> combined.onRemoved(key));
+            } else if (accessTtl != null) {
+                //语义等价 expireAfterAccess：创建/更新/读取均重置为配置 TTL
+                builder.expireAfter(CaffeineTtlExpiry.of(accessTtl, true));
+            } else if (writeTtl != null) {
+                //语义等价 expireAfterWrite：创建按 TTL、更新重置、读取不续期
+                builder.expireAfter(CaffeineTtlExpiry.of(writeTtl, false));
+            }
+        } else {
+            if (cacheConfig.getExpireAfterAccess() != null) {
                 builder.expireAfterAccess(cacheConfig.getExpireAfterAccess());
             }
-        }
-        if (cacheConfig.getExpireAfterWrite() != null) {
-            if (perKeyTtl) {
-                //语义等价 expireAfterWrite：创建按 TTL、更新重置、读取不续期；
-                //同时获得 Policy.VarExpiration 的按 key TTL 能力
-                builder.expireAfter(CaffeineTtlExpiry.of(cacheConfig.getExpireAfterWrite(), false));
-            } else {
+            if (cacheConfig.getExpireAfterWrite() != null) {
                 builder.expireAfterWrite(cacheConfig.getExpireAfterWrite());
             }
         }

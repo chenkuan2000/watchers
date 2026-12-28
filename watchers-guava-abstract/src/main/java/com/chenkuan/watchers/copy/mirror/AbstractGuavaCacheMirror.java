@@ -2,6 +2,7 @@ package com.chenkuan.watchers.copy.mirror;
 
 import com.google.common.cache.Cache;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentMap;
 
@@ -58,12 +59,21 @@ public abstract class AbstractGuavaCacheMirror extends AbstractCacheMirror {
     }
 
     /**
-     * Guava 无法读取旧实例的按 key/全局 TTL 配置，基准回退新配置的 TTL；未配置则不可知（-1）
+     * Guava 无法读取旧实例的按 key/全局 TTL 配置，基准回退新配置的 TTL：
+     * 同时配置写过期与访问过期取较小值，只配置其一时取该值，都未配置则不可知（-1）
      */
     @Override
     protected long bufferTtlBaselineMillis() {
-        if (cacheCamp.getNewConfig().getExpireAfterWrite() != null) {
-            return cacheCamp.getNewConfig().getExpireAfterWrite().toMillis();
+        Duration writeTtl = cacheCamp.getNewConfig().getExpireAfterWrite();
+        Duration accessTtl = cacheCamp.getNewConfig().getExpireAfterAccess();
+        if (writeTtl != null && accessTtl != null) {
+            return Math.min(writeTtl.toMillis(), accessTtl.toMillis());
+        }
+        if (writeTtl != null) {
+            return writeTtl.toMillis();
+        }
+        if (accessTtl != null) {
+            return accessTtl.toMillis();
         }
         return -1L;
     }
