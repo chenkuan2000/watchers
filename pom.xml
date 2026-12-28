@@ -171,8 +171,8 @@
                 <artifactId>maven-gpg-plugin</artifactId>
                 <version>3.1.0</version>
                 <configuration>
-                    <!-- 本机 gpg 不在 PATH 中，显式指向 Git 自带的 gpg，发布时无需额外配 PATH -->
-                    <executable>C:\Program Files\Git\usr\bin\gpg.exe</executable>
+                    <!-- 签名密钥（公钥 ID，可公开）：passphrase 从 settings.xml 的 id=gpg.passphrase server 读取 -->
+                    <keyname>A352C1FD46DEBA38</keyname>
                 </configuration>
                 <executions>
                     <execution>
@@ -188,11 +188,12 @@
             <plugin>
                 <groupId>org.sonatype.central</groupId>
                 <artifactId>central-publishing-maven-plugin</artifactId>
-                <version>0.4.0</version>
+                <version>0.12.0</version>
                 <extensions>true</extensions>
                 <configuration>
                     <publishingServerId>central</publishingServerId>
-                    <tokenAuth>true</tokenAuth>
+                    <!-- SNAPSHOT 版本上传目标；0.7.0+ 才支持快照发布 -->
+                    <centralSnapshotsUrl>https://central.sonatype.com/repository/maven-snapshots/</centralSnapshotsUrl>
                 </configuration>
             </plugin>
 
