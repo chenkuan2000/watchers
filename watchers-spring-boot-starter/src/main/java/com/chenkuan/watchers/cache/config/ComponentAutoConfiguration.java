@@ -20,6 +20,7 @@ import com.chenkuan.watchers.cache.aspect.WatchAspect;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.CacheSyncService;
 import com.chenkuan.watchers.copy.task.TaskManager;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -194,32 +195,35 @@ public class ComponentAutoConfiguration {
 
     /**
      * 工厂注册收口 Bean：强制实例化当前类路径上存在的全部版本工厂 / 镜像注册 Bean
-     * （触发各自 afterPropertiesSet 完成注册）。用 ObjectProvider 延迟取值，
-     * 条件不满足的版本 Bean 不存在时直接跳过，不会报缺 Bean。
+     * （触发各自 afterPropertiesSet 完成注册）。
+     * <p>
+     * 这里刻意按 <b>Bean 名称</b> 通过 {@link ListableBeanFactory} 惰性获取，而不是把各版本
+     * 工厂类型写成方法参数：方法参数上的类型引用会在自动配置解析阶段触发类加载，
+     * 一旦使用方只引入部分版本模块（或手动 exclusion 掉某个版本），解析就会抛
+     * {@code NoClassDefFoundError} 而不是优雅跳过。按名称查表后，条件不满足的版本
+     * Bean 根本不存在，直接跳过且不触碰其类型。
      * <p>
      * 必须早于 watchAspect：@Watch 标注的业务 @Bean 可能先于自动配置里的版本工厂
      * Bean 实例化，若切面先就位而代理工厂尚未注册，包装会 fail-open 静默丢失监控。
      */
     @Bean("cacheFactoryBootstrap")
-    public CacheFactoryBootstrap cacheFactoryBootstrap(
-            org.springframework.beans.factory.ObjectProvider<Caffeine2CacheProxyFactory> caffeine2Proxy,
-            org.springframework.beans.factory.ObjectProvider<Caffeine3CacheProxyFactory> caffeine3Proxy,
-            org.springframework.beans.factory.ObjectProvider<Guava23CacheProxyFactory> guava23Proxy,
-            org.springframework.beans.factory.ObjectProvider<Guava21CacheProxyFactory> guava21Proxy,
-            org.springframework.beans.factory.ObjectProvider<Caffeine2CacheMirrorRegistrar> caffeine2Mirror,
-            org.springframework.beans.factory.ObjectProvider<Caffeine3CacheMirrorRegistrar> caffeine3Mirror,
-            org.springframework.beans.factory.ObjectProvider<Guava21CacheMirrorRegistrar> guava21Mirror,
-            org.springframework.beans.factory.ObjectProvider<Guava23CacheMirrorRegistrar> guava23Mirror) {
-        caffeine2Proxy.ifAvailable(f -> { });
-        caffeine3Proxy.ifAvailable(f -> { });
-        //Guava 23 先于 21 触发：21 不做版本判否，靠注册顺序兜底
-        guava23Proxy.ifAvailable(f -> { });
-        guava21Proxy.ifAvailable(f -> { });
-        caffeine2Mirror.ifAvailable(f -> { });
-        caffeine3Mirror.ifAvailable(f -> { });
-        guava21Mirror.ifAvailable(f -> { });
-        guava23Mirror.ifAvailable(f -> { });
+    public CacheFactoryBootstrap cacheFactoryBootstrap(ListableBeanFactory beanFactory) {
+        // 触发顺序敏感：Guava 23 先于 21（21 不做版本判否，靠注册顺序兜底）
+        createIfPresent(beanFactory, "caffeineCacheProxyFactory");
+        createIfPresent(beanFactory, "caffeineCacheMirrorRegistrar");
+        createIfPresent(beanFactory, "guava23CacheProxyFactory");
+        createIfPresent(beanFactory, "guava21CacheProxyFactory");
+        createIfPresent(beanFactory, "guavaCacheMirrorRegistrar");
         return new CacheFactoryBootstrap();
+    }
+
+    /**
+     * 按 Bean 名称触发实例化；对应的版本模块未装配时静默跳过，不引用其类型。
+     */
+    private static void createIfPresent(ListableBeanFactory beanFactory, String beanName) {
+        if (beanFactory.containsBean(beanName)) {
+            beanFactory.getBean(beanName);
+        }
     }
 
     /**
