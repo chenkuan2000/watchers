@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.chenkuan.watchers.SyncTaskInfo;
+import org.springframework.beans.factory.DisposableBean;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -11,57 +12,70 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Queue;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 任务管理中心
- * 考虑到复杂性与并行时的安全考虑，现在由单线程串行化执行
+ * 任务管理中心。
+ * <p>
+ * 执行模型分两条路：
+ * <ul>
+ *   <li><b>直接执行</b>：无需拷贝存量、也无需等待预热窗口的任务（如 NONE、零窗口退化后的纯切换），
+ *       操作本身很轻，直接在调用线程完成，提交即终态；</li>
+ *   <li><b>入池执行</b>：需要拷贝存量或等待窗口的任务（可能有耗时拷贝与窗口 sleep），
+ *       放入单线程池串行执行，避免多个热替换并发执行互相干扰。</li>
+ * </ul>
+ * 线程池固定 1 个线程、队列容量 {@value #QUEUE_CAPACITY}，在途（执行中 + 排队中）总数上限
+ * {@value #MAX_IN_FLIGHT}，超出时直接抛 {@link RejectedExecutionException} 拒绝，
+ * 不静默排队、不丢弃任务。
+ * <p>
+ * 容器关闭（{@link #destroy()}）时执行器关闭，排队中的任务标记失败并记录日志，不会静默消失。
  */
-public class TaskManager {
+public class TaskManager implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(TaskManager.class);
 
     /**
-     * 最大只运行有20个任务等待
+     * 线程池队列容量
+     */
+    public static final int QUEUE_CAPACITY = 20;
+
+    /**
+     * 最大在途（执行中 + 排队中）任务数
+     */
+    public static final int MAX_IN_FLIGHT = 20;
+
+    /**
+     * 最大保留已完成任务数
      */
     private static final int MAX_FINISHED_TASKS = 20;
 
     private final ExecutorService executor;
 
     /**
-     * 等待的任务，都会放在这里
+     * 在途任务许可：限制执行中 + 排队中合计不超过 MAX_IN_FLIGHT
      */
-    private final Queue<SyncTask> taskQueue = new ConcurrentLinkedQueue<>();
+    private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
+
+    /**
+     * 是否已关闭。关闭后不再接受新任务
+     */
+    private final AtomicBoolean shutdown = new AtomicBoolean(false);
 
     /**
      * 任务索引：任务 id -> 任务，供查询接口使用。
      * <p>
-     * {@code submit} 与消费循环并发访问，必须是线程安全的 Map。
+     * {@code submit} 与查询接口并发访问，必须是线程安全的 Map。
      */
     private final Map<String, SyncTask> tasks = new ConcurrentHashMap<>();
-
-    /**
-     * 消费循环是否正在运行。
-     * <p>
-     * 这是<b>实例字段</b>而非静态字段：每个 TaskManager 各自独立消费自己的队列。
-     */
-    private final AtomicBoolean running = new AtomicBoolean(false);
-
-    /**
-     * 保护「启动消费者」的判定区，配合 {@link #running} 做双重校验。
-     * <p>
-     * 单独用 {@code compareAndSet} 也能保证互斥，但用锁可以把
-     * 「判定 running + 设置 running + 提交消费循环」变成原子操作，
-     * 避免提交 executor 失败后留下 running=true 的悬空状态。
-     */
-    private final Object startLock = new Object();
 
     public TaskManager() {
         this(newExecutor());
@@ -72,88 +86,108 @@ public class TaskManager {
     }
 
     /**
-     * 提交任务：先入索引再入队，然后确保消费循环已启动。
+     * 提交任务。
+     * <ul>
+     *   <li>无需入池的任务：在调用线程直接执行，提交即终态；失败异常向上抛出</li>
+     *   <li>需要入池的任务：占用许可后提交单线程池，在途已满时标记任务失败并抛拒绝异常</li>
+     * </ul>
      */
     public void submit(SyncTask task) {
         Objects.requireNonNull(task, "task");
-        // 先登记再入队：保证任务一出现在队列里，按 id 就一定查得到
+        // 先登记再执行/入池：保证任务一出现，按 id 就一定查得到
         tasks.put(task.getId(), task);
         evictFinishedTasks();
-        taskQueue.add(task);
-        start();
-    }
 
-    /**
-     * 启动消费循环。
-     * <p>
-     * 加锁 + 二次校验，保证「永远只有一个消费者」：
-     * <ol>
-     *     <li>无锁快路径：已在运行直接返回，避免每次提交都竞争锁；</li>
-     *     <li>持锁后再校验一次：前一个线程可能刚把 running 置为 true。</li>
-     * </ol>
-     */
-    private void start() {
-        if (running.get()) {
+        if (shutdown.get()) {
+            task.reject("TaskManager 已关闭，拒绝执行同步任务");
+            throw new RejectedExecutionException("TaskManager is shut down, task rejected: " + task.getId());
+        }
+
+        if (!task.isPooled()) {
+            // 纯切换：无拷贝、无窗口，轻量操作直接在调用线程完成，提交即终态。
+            // 失败已由 SyncTask 标记到任务视图上，这里只记日志，不把异常抛给调用方
+            try {
+                task.execute();
+            } catch (Throwable t) {
+                log.error("缓存同步失败 id={}", task.getId(), t);
+            }
             return;
         }
-        synchronized (startLock) {
-            // 双重保障：拿到锁时可能已被其他线程启动
-            if (running.get()) {
-                return;
-            }
-            // 队列已空（任务可能被别的消费者取走了），无需启动
-            if (taskQueue.isEmpty()) {
-                return;
-            }
-            running.set(true);
-            try {
-                executor.execute(this::drain);
-            } catch (RuntimeException e) {
-                // 提交失败必须复位，否则后续任务永远得不到执行
-                running.set(false);
-                log.error("启动同步任务消费者失败", e);
-                throw e;
-            }
-        }
-    }
 
-    /**
-     * 消费循环：持续从队列取任务执行，队列取空后退出。
-     */
-    private void drain() {
-        while (true) {
-            SyncTask task = taskQueue.poll();
-            if (task == null) {
-                running.set(false);
-                if (taskQueue.isEmpty()) {
-                    return;
-                }
-                // 有新任务，抢回消费权；抢不到说明已有别的消费者接手
-                if (!running.compareAndSet(false, true)) {
-                    return;
-                }
-                continue;
-            }
-            executeTask(task);
+        if (!inFlight.tryAcquire()) {
+            task.reject("同步任务队列已满（最多 " + MAX_IN_FLIGHT + " 个在途任务），任务被拒绝");
+            throw new RejectedExecutionException(
+                    "sync task queue is full (max " + MAX_IN_FLIGHT + " in flight), task rejected: " + task.getId());
         }
-    }
-
-    /**
-     * 执行单个任务。
-     * <p>
-     * 异常必须在此吞掉：{@link SyncTask#execute()} 失败时会先把状态置为
-     * {@code FAILED} 再抛出，状态已经记录；若让异常冲出消费循环，
-     * 循环会终止且 {@code running} 停留在 true，后续排队的任务将永远不执行。
-     */
-    private void executeTask(SyncTask task) {
         try {
-            task.execute();
-        } catch (Throwable t) {
-            // 任务状态已由 SyncTask 内部置为 FAILED，这里只记录。
-            // 日志里不再调用 getCacheName()：一旦日志语句本身抛异常，
-            // 会冲出消费循环导致后续任务永远得不到执行。
-            log.error("缓存同步失败 id={}", task.getId(), t);
+            executor.execute(new PooledTaskRunner(task));
+        } catch (RejectedExecutionException e) {
+            inFlight.release();
+            task.reject("同步任务队列已满（队列容量 " + QUEUE_CAPACITY + "），任务被拒绝");
+            throw e;
+        } catch (RuntimeException e) {
+            inFlight.release();
+            task.reject("提交同步任务失败: " + e.getMessage());
+            throw e;
         }
+    }
+
+    /**
+     * 入池任务的执行包装：执行完归还许可，失败由 {@link SyncTask} 内部标记状态，这里只记日志
+     */
+    private final class PooledTaskRunner implements Runnable {
+        private final SyncTask task;
+
+        private PooledTaskRunner(SyncTask task) {
+            this.task = task;
+        }
+
+        @Override
+        public void run() {
+            try {
+                task.execute();
+            } catch (Throwable t) {
+                // 任务状态已由 SyncTask 内部置为 FAILED，这里只记录。
+                // 日志里不调用 getCacheName()：一旦日志语句本身抛异常，会漏归还许可
+                log.error("缓存同步失败 id={}", task.getId(), t);
+            } finally {
+                inFlight.release();
+            }
+        }
+    }
+
+    /**
+     * 容器销毁时关闭执行器。排队中未开始的任务逐个标记失败并记录日志，不静默丢弃
+     */
+    @Override
+    public void destroy() {
+        if (!shutdown.compareAndSet(false, true)) {
+            return;
+        }
+        List<Runnable> neverStarted = executor.shutdownNow();
+        for (Runnable runnable : neverStarted) {
+            if (runnable instanceof PooledTaskRunner) {
+                SyncTask task = ((PooledTaskRunner) runnable).task;
+                task.reject("容器关闭，排队中的同步任务未执行");
+                inFlight.release();
+                log.warn("watchers sync task discarded on shutdown, id={}, cache={}",
+                        task.getId(), task.getCacheCamp().getCacheName());
+            }
+        }
+        try {
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                log.warn("watchers sync executor did not terminate within 5 seconds");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * 当前在途（执行中 + 排队中）任务数
+     */
+    public int inFlightCount() {
+        return MAX_IN_FLIGHT - inFlight.availablePermits();
     }
 
     /**
@@ -220,6 +254,16 @@ public class TaskManager {
             worker.setDaemon(true);
             return worker;
         };
-        return Executors.newSingleThreadExecutor(threadFactory);
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(QUEUE_CAPACITY),
+                threadFactory,
+                // 队满直接抛 RejectedExecutionException，由 submit 捕获后标记任务失败
+                new ThreadPoolExecutor.AbortPolicy());
+        pool.allowCoreThreadTimeOut(false);
+        return pool;
     }
 }

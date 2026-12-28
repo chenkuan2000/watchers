@@ -61,9 +61,9 @@ public class CaffeineWatchers extends Watchers {
      * <ol>
      *   <li>用 {@code asMap()} 而不是 {@code getIfPresent}：后者会累加命中/未命中统计，
      *       遍历一次就把统计打乱，页面上的命中率会失真。</li>
-     *   <li>固定 {@code expireAfterWrite} 的缓存 {@code policy().expireVariably()} 为空，
-     *       只能用「配置的 TTL - ageOf(key)」反推剩余时间；两者都拿不到时返回 {@code null}，
-     *       即 TTL 不可知，而不是假装 0。</li>
+     *   <li>固定 {@code expireAfterWrite}（或 {@code expireAfterAccess}）的缓存
+     *       {@code policy().expireVariably()} 为空，只能用「配置的 TTL - ageOf(key)」反推剩余时间；
+     *       两者都拿不到时返回 {@code null}，即 TTL 不可知，而不是假装 0。</li>
      * </ol>
      */
     @Override
@@ -73,6 +73,10 @@ public class CaffeineWatchers extends Watchers {
         Policy<Object, Object> policy = ((Cache<Object, Object>) caffeineCache).policy();
 
         Optional<Policy.Expiration<Object, Object>> fixed = policy.expireAfterWrite();
+        if (!fixed.isPresent()) {
+            //访问过期下读也会刷新过期时间，同样能按「配置 TTL - age」反推剩余时间
+            fixed = policy.expireAfterAccess();
+        }
         Optional<Policy.VarExpiration<Object, Object>> variable = policy.expireVariably();
 
         long configuredTtlMillis = fixed

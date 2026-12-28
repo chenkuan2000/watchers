@@ -26,7 +26,7 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     @SuppressWarnings("unchecked")
-    public void replaceCache(Object newCache) {
+    protected void swapInstance(Object newCache) {
         this.cache = (Cache<Object, Object>) newCache;
     }
 
@@ -153,5 +153,16 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     public Cache<Object, Object> getCache() {
         return cache;
+    }
+
+    @Override
+    public Boolean isRecordingStats() {
+        //编译期即 2.x API，直接调用，无需反射
+        return cache.policy().isRecordingStats();
+    }
+
+    @Override
+    public int cacheVersion() {
+        return 2;
     }
 }

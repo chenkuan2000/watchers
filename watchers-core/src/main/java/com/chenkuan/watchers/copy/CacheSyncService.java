@@ -25,18 +25,17 @@ import java.util.Objects;
 @AllArgsConstructor
 public class CacheSyncService {
 
-    private static final Duration DEFAULT_SYNC_WINDOW = Duration.ofMinutes(5);
-
     private final WatchersRegistrar watchersRegistrar;
     private final TaskManager taskManager;
 
     /**
-     * 以默认同步窗口提交热替换任务。
+     * 未指定同步窗口提交热替换任务：窗口为 0，无双写并行期。
+     * 底层不设默认窗口——没传就是 0，需要并行期必须显式传窗口。
      */
     public SyncTaskInfo syncReplace(String cacheName,
                                     CacheConfig newCacheConfig,
                                     CacheSyncMode mode) {
-        return syncReplace(cacheName, newCacheConfig, mode, DEFAULT_SYNC_WINDOW);
+        return syncReplace(cacheName, newCacheConfig, mode, Duration.ZERO);
     }
 
     /**

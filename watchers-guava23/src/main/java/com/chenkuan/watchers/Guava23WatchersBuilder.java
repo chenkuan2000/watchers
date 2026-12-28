@@ -23,12 +23,17 @@ public class Guava23WatchersBuilder implements GuavaWatchersBuilder, Initializin
 
         Cache<?, ?> cache = (Cache<?, ?>) cacheBean;
 
-        if (cacheConfig == null) {
-            cacheConfig = CacheConfig.builder()
-                    .cacheName(beanName)
-                    .initializeSize((int) Math.min(cache.size(), Integer.MAX_VALUE))
-                    .build();
-        }
+        //缓存类型与版本由本 builder 在编译期确定，直接填充；已有配置也强制覆盖
+        cacheConfig = cacheConfig == null
+                ? CacheConfig.builder()
+                        .cacheName(beanName)
+                        .initializeSize((int) Math.min(cache.size(), Integer.MAX_VALUE))
+                        .cacheType("guava")
+                        .cacheVersion(23)
+                        .build()
+                : cacheConfig;
+        cacheConfig.setCacheType("guava");
+        cacheConfig.setCacheVersion(23);
 
         return new GuavaWatchers(beanName, cache, cacheConfig);
     }

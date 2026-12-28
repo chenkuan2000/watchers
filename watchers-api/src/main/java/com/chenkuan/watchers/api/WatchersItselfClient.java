@@ -18,7 +18,8 @@ import java.util.List;
 public interface WatchersItselfClient {
 
     /**
-     * 以指定模式异步热替换缓存实例，使用默认同步窗口。
+     * 以指定模式异步热替换缓存实例。未指定窗口即为 0，无双写并行期；
+     * 需要并行期请使用四参重载显式传入窗口。
      *
      * @return 任务信息；未启用时返回 {@code null}
      */
@@ -27,8 +28,9 @@ public interface WatchersItselfClient {
     /**
      * 异步热替换缓存实例。
      *
-     * @param syncWindow 双写预热窗口；为 0 时无并行期，
-     *                   INCREMENTAL 退化为 NONE、FULL 退化为 SNAPSHOT
+     * @param syncWindow 双写预热窗口；为 0（或 null/负数）时无并行期，
+     *                   仅 FULL 退化为 SNAPSHOT；INCREMENTAL 按同一流程执行（开双写后立即收尾），
+     *                   REALTIME / REALTIME_CONSISTENT 不退化，拷贝期靠临时缓冲保证一致
      * @return 任务信息；未启用时返回 {@code null}
      */
     SyncTaskInfo cacheReplace(String cacheName, CacheConfig newCacheConfig,

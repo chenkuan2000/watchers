@@ -9,5 +9,7 @@ package com.chenkuan.watchers;
 public abstract class AbstractCaffeineCacheProxy extends AbstractCacheProxy {
 
     @Override
-    public abstract void replaceCache(Object cache);
+    public String cacheType() {
+        return "caffeine";
+    }
 }

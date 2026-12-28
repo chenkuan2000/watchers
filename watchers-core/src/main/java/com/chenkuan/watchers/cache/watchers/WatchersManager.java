@@ -1,4 +1,4 @@
-package com.chenkuan.watchers.cache.client;
+package com.chenkuan.watchers.cache.watchers;
 
 import com.chenkuan.watchers.CacheConfig;
 import com.chenkuan.watchers.CacheEntrySnapshot;
@@ -7,7 +7,6 @@ import com.chenkuan.watchers.CacheStatsSnapshot;
 import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.SyncTaskInfo;
 import com.chenkuan.watchers.api.WatchersClient;
-import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.CacheSyncService;
 import com.chenkuan.watchers.watchers.CaffeineWatchers;
 import com.chenkuan.watchers.watchers.GuavaWatchers;
@@ -235,7 +234,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void add(String cacheName, Object key, Object value) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.put(cacheName, key, value);
@@ -243,7 +242,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void addAll(String cacheName, Map<?, ?> entries) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.putAll(cacheName, entries);
@@ -271,7 +270,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void invalidate(String cacheName, Object key) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.invalidate(cacheName, key);
@@ -279,7 +278,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void invalidateAll(String cacheName, Iterable<?> keys) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.invalidateAll(cacheName, keys);
@@ -287,7 +286,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void clearCache(String cacheName) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.clearCache(cacheName);
@@ -305,7 +304,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
 
     @Override
     public void cleanUp(String cacheName) {
-        if (!isEnable) {
+        if (!isEnable || !watchersRegistrar.existsCacheBean(cacheName)) {
             return;
         }
         watchersRegistrar.cleanUp(cacheName);

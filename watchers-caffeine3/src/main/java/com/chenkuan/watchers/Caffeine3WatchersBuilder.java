@@ -43,17 +43,23 @@ public class Caffeine3WatchersBuilder implements CaffeineWatchersBuilder, Initia
                 .orElse(null);
         Boolean expireVariably = cache.policy().expireVariably().isPresent();
 
-        if (cacheConfig == null) {
-            cacheConfig = CacheConfig.builder()
-                    .cacheName(beanName)
-                    .initializeSize(initializeSize)
-                    .maxSize(maxSize)
-                    .expireAfterAccess(expireAfterAccess)
-                    .expireAfterWrite(expireAfterWrite)
-                    .timeUnit(TimeUnit.NANOSECONDS)
-                    .expireVariably(expireVariably)
-                    .build();
-        }
+        //缓存类型与版本由本 builder 在编译期确定，直接填充；已有配置也强制覆盖，
+        //保证对外展示与热替换回路上的这两个字段永远来自真实原缓存
+        cacheConfig = cacheConfig == null
+                ? CacheConfig.builder()
+                        .cacheName(beanName)
+                        .initializeSize(initializeSize)
+                        .maxSize(maxSize)
+                        .expireAfterAccess(expireAfterAccess)
+                        .expireAfterWrite(expireAfterWrite)
+                        .timeUnit(TimeUnit.NANOSECONDS)
+                        .expireVariably(expireVariably)
+                        .cacheType("caffeine")
+                        .cacheVersion(3)
+                        .build()
+                : cacheConfig;
+        cacheConfig.setCacheType("caffeine");
+        cacheConfig.setCacheVersion(3);
 
         return new CaffeineWatchers(beanName, cache, cacheConfig);
     }

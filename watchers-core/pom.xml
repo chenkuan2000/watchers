@@ -21,52 +21,14 @@
             <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
+        <!--
+            缓存抽象层：代理基类、镜像/模板骨架、各工厂注册表。
+            core 只依赖抽象层，不依赖任何版本模块（caffeine2/3、guava21/23），
+            版本实现由 starter 聚合并在装配时注册到工厂。
+        -->
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-cache-abstract</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-caffeine-abstract</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-caffeine2</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-caffeine3</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-guava-abstract</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>com.github.ben-manes.caffeine</groupId>
-            <artifactId>caffeine</artifactId>
-            <version>2.8.1</version>
-            <scope>provided</scope>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-guava21</artifactId>
-            <version>0.0.9-SNAPSHOT</version>
-        </dependency>
-
-        <dependency>
-            <groupId>io.github.chenkuan2000</groupId>
-            <artifactId>watchers-guava23</artifactId>
             <version>0.0.9-SNAPSHOT</version>
         </dependency>
 
@@ -100,21 +62,8 @@
         </dependency>
 
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
-            <scope>provided</scope>
-        </dependency>
-
-        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-        </dependency>
-
-
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
-            <version>23.0</version>
             <scope>provided</scope>
         </dependency>
 

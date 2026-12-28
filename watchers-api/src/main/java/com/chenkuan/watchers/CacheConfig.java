@@ -18,14 +18,37 @@ public class CacheConfig {
 
     private Duration expireAfterWrite;
 
+    /**
+     * 过期时长的表达单位。{@link #expireAfterAccess}/{@link #expireAfterWrite}
+     * 是 {@link Duration}，自带单位，构建缓存时以 Duration 为准；
+     * 本字段仅用于对外展示配置时的单位口径，不参与构建
+     */
     private TimeUnit timeUnit;
 
     private Boolean expireVariably;
 
+    /**
+     * 是否开启统计。{@code null} 表示未指定，构建时默认开启（监控需要）；
+     * 热替换还原配置时跟随原缓存的真实状态（原缓存未开统计则新缓存也不开）
+     */
+    private Boolean recordStats;
+
+    /**
+     * 缓存实现类型（如 {@code caffeine} / {@code guava}）。
+     * 前端传入无效：热替换时由后端从原缓存代理探测并强制覆盖，仅用于展示与下游判断
+     */
+    private String cacheType;
+
+    /**
+     * 缓存实现的大版本号（如 Caffeine 的 {@code 2} / {@code 3}，Guava 的 {@code 21} / {@code 23}）。
+     * 前端传入无效：热替换时由后端从原缓存代理探测并强制覆盖
+     */
+    private Integer cacheVersion;
+
     public CacheConfig() {
     }
 
-    private CacheConfig(String cacheName, Integer initializeSize, Long maxSize, Duration expireAfterAccess, Duration expireAfterWrite, TimeUnit timeUnit, Boolean expireVariably) {
+    private CacheConfig(String cacheName, Integer initializeSize, Long maxSize, Duration expireAfterAccess, Duration expireAfterWrite, TimeUnit timeUnit, Boolean expireVariably, Boolean recordStats, String cacheType, Integer cacheVersion) {
         this.cacheName = cacheName;
         this.initializeSize = initializeSize;
         this.maxSize = maxSize;
@@ -33,6 +56,9 @@ public class CacheConfig {
         this.expireAfterWrite = expireAfterWrite;
         this.timeUnit = timeUnit;
         this.expireVariably = expireVariably;
+        this.recordStats = recordStats;
+        this.cacheType = cacheType;
+        this.cacheVersion = cacheVersion;
     }
 
     public String getCacheName() {
@@ -91,6 +117,30 @@ public class CacheConfig {
         this.expireVariably = expireVariably;
     }
 
+    public Boolean getRecordStats() {
+        return recordStats;
+    }
+
+    public void setRecordStats(Boolean recordStats) {
+        this.recordStats = recordStats;
+    }
+
+    public String getCacheType() {
+        return cacheType;
+    }
+
+    public void setCacheType(String cacheType) {
+        this.cacheType = cacheType;
+    }
+
+    public Integer getCacheVersion() {
+        return cacheVersion;
+    }
+
+    public void setCacheVersion(Integer cacheVersion) {
+        this.cacheVersion = cacheVersion;
+    }
+
     public static CacheConfigBuilder builder() {
         return new CacheConfigBuilder();
     }
@@ -103,6 +153,9 @@ public class CacheConfig {
         private Duration expireAfterWrite;
         private TimeUnit timeUnit;
         private Boolean expireVariably;
+        private Boolean recordStats;
+        private String cacheType;
+        private Integer cacheVersion;
 
         CacheConfigBuilder() {
         }
@@ -142,8 +195,23 @@ public class CacheConfig {
             return this;
         }
 
+        public CacheConfigBuilder recordStats(Boolean recordStats) {
+            this.recordStats = recordStats;
+            return this;
+        }
+
+        public CacheConfigBuilder cacheType(String cacheType) {
+            this.cacheType = cacheType;
+            return this;
+        }
+
+        public CacheConfigBuilder cacheVersion(Integer cacheVersion) {
+            this.cacheVersion = cacheVersion;
+            return this;
+        }
+
         public CacheConfig build() {
-            return new CacheConfig(cacheName, initializeSize, maxSize, expireAfterAccess, expireAfterWrite, timeUnit, expireVariably);
+            return new CacheConfig(cacheName, initializeSize, maxSize, expireAfterAccess, expireAfterWrite, timeUnit, expireVariably, recordStats, cacheType, cacheVersion);
         }
     }
 }

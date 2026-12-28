@@ -27,7 +27,7 @@ public class NoneSyncTemplate extends AbstractSyncTemplate {
     }
 
     @Override
-    protected void cleanExpired(AbstractCacheMirror mirror) {
-        super.cleanExpired(mirror);
+    protected void finalizeSync(AbstractCacheMirror mirror) {
+        super.finalizeSync(mirror);
     }
 }

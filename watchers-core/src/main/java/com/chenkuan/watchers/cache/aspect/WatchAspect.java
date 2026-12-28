@@ -1,12 +1,8 @@
 package com.chenkuan.watchers.cache.aspect;
 
 import com.chenkuan.watchers.AbstractCacheProxy;
-import com.chenkuan.watchers.Caffeine2CacheProxy;
-import com.chenkuan.watchers.Caffeine3CacheProxy;
-import com.chenkuan.watchers.Guava21CacheProxy;
-import com.chenkuan.watchers.Guava23CacheProxy;
-import com.chenkuan.watchers.cache.starter.CacheVersionMarker;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
+import com.chenkuan.watchers.factory.CacheProxyFactory;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
@@ -30,8 +26,14 @@ public class WatchAspect {
 
     private static final Logger log = LoggerFactory.getLogger(WatchAspect.class);
 
-    private static volatile Boolean caffeine3Present;
-    private static volatile Boolean guava23Present;
+    /**
+     * 本切面所属容器的注册器（实例级，避免多 Context 共享静态状态）
+     */
+    private final WatchersRegistrar watchersRegistrar;
+
+    public WatchAspect(WatchersRegistrar watchersRegistrar) {
+        this.watchersRegistrar = watchersRegistrar;
+    }
 
     @Pointcut("@annotation(com.chenkuan.watchers.cache.aspect.Watch)")
     public void pointCut() {
@@ -61,7 +63,7 @@ public class WatchAspect {
 
         try {
             // 注册代理实例，保证监控/热替换与 Spring 容器中的 bean 是同一引用
-            WatchersRegistrar.createWatchers(beanName, proxy, bean.getClass());
+            watchersRegistrar.createWatchers(beanName, proxy, bean.getClass());
         } catch (Throwable t) {
             log.warn("watchers failed to register cache [{}], fallback to the original unproxied cache (fail-open)",
                     beanName, t);
@@ -86,99 +88,17 @@ public class WatchAspect {
         return method.getName();
     }
 
+    /**
+     * 按代理工厂注册表包装缓存：各版本模块注册自己的工厂项（含版本特征类判断），
+     * 本切面不编译期依赖任何版本模块，也不做跨版本反射嗅探
+     */
     private Object wrapCache(Object bean) {
-        if (isGuavaCache(bean)) {
-            return wrapGuavaCache(bean);
+        AbstractCacheProxy proxy = CacheProxyFactory.create(bean);
+        if (proxy == null) {
+            throw new IllegalStateException("unsupported cache type for @Watch, expected Caffeine or Guava cache but was "
+                    + bean.getClass().getName());
         }
-        if (isCaffeineCache(bean)) {
-            return wrapCaffeineCache(bean);
-        }
-        throw new IllegalStateException("unsupported cache type for @Watch, expected Caffeine or Guava cache but was "
-                + bean.getClass().getName());
-    }
-
-    private boolean isCaffeineCache(Object bean) {
-        try {
-            Class<?> caffeineCacheClass = Class.forName("com.github.benmanes.caffeine.cache.Cache");
-            return caffeineCacheClass.isInstance(bean);
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
-
-    private boolean isGuavaCache(Object bean) {
-        try {
-            Class<?> guavaCacheClass = Class.forName("com.google.common.cache.Cache");
-            return guavaCacheClass.isInstance(bean);
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private Object wrapGuavaCache(Object bean) {
-        if (isGuava23()) {
-            log.debug("detected Guava 23.x");
-            return new Guava23CacheProxy((com.google.common.cache.Cache<?, ?>) bean);
-        }
-        try {
-            Class.forName(CacheVersionMarker.GUAVA);
-            log.debug("detected Guava 21.x");
-            return new Guava21CacheProxy((com.google.common.cache.Cache<?, ?>) bean);
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("Guava cache detected but no supported Guava version found", e);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private Object wrapCaffeineCache(Object bean) {
-        if (isCaffeine3()) {
-            log.debug("detected Caffeine 3.x");
-            return new Caffeine3CacheProxy((com.github.benmanes.caffeine.cache.Cache<?, ?>) bean);
-        }
-        try {
-            Class.forName(CacheVersionMarker.CAFFEINE2);
-            log.debug("detected Caffeine 2.x");
-            return new Caffeine2CacheProxy((com.github.benmanes.caffeine.cache.Cache<?, ?>) bean);
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("Caffeine cache detected but no supported Caffeine version found", e);
-        }
-    }
-
-    private static boolean isCaffeine3() {
-        Boolean present = caffeine3Present;
-        if (present != null) {
-            return present;
-        }
-        synchronized (WatchAspect.class) {
-            if (caffeine3Present == null) {
-                try {
-                    Class.forName(CacheVersionMarker.CAFFEINE3);
-                    caffeine3Present = Boolean.TRUE;
-                } catch (ClassNotFoundException e) {
-                    caffeine3Present = Boolean.FALSE;
-                }
-            }
-            return caffeine3Present;
-        }
-    }
-
-    private static boolean isGuava23() {
-        Boolean present = guava23Present;
-        if (present != null) {
-            return present;
-        }
-        synchronized (WatchAspect.class) {
-            if (guava23Present == null) {
-                try {
-                    Class.forName(CacheVersionMarker.GUAVA23);
-                    guava23Present = Boolean.TRUE;
-                } catch (ClassNotFoundException e) {
-                    guava23Present = Boolean.FALSE;
-                }
-            }
-            return guava23Present;
-        }
+        return proxy;
     }
 
 }

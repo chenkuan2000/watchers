@@ -1,13 +1,10 @@
 package com.chenkuan.watchers.copy.task;
 
 import com.chenkuan.watchers.AbstractCacheProxy;
-import com.chenkuan.watchers.AbstractCaffeineCacheProxy;
-import com.chenkuan.watchers.AbstractGuavaCacheProxy;
 import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
 import com.chenkuan.watchers.copy.mirror.AbstractCacheMirror;
-import com.chenkuan.watchers.copy.mirror.CaffeineCacheMirror;
-import com.chenkuan.watchers.copy.mirror.GuavaCacheMirror;
+import com.chenkuan.watchers.factory.CacheMirrorFactory;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -48,13 +45,18 @@ public final class CacheCampUtils {
                 cacheCamp.getWatchersRegistrar(), "watchersRegistrar must not be null");
         AbstractCacheProxy oldProxy = registrar.getCacheProxy(cacheCamp.getCacheName());
         cacheCamp.setOldProxy(oldProxy);
-        cacheCamp.setNewCache(registrar.createCacheInstance(cacheCamp.getCacheName(), cacheCamp.getNewConfig()));
+        //保留 TTL 的模式要求新实例具备按 key TTL 能力（Caffeine 3.x 以 Expiry 构建；2.x/Guava 回退普通构建）
+        cacheCamp.setNewCache(registrar.createCacheInstance(
+                cacheCamp.getCacheName(), cacheCamp.getNewConfig(), cacheCamp.getMode().isPreserveTtl()));
         cacheCamp.setOldCache(oldProxy.getExample());
     }
 
     /**
-     * 按缓存实现类型创建镜像。镜像只是同步流程的载体，
+     * 按运行时代理类型从镜像工厂创建镜像。镜像只是同步流程的载体，
      * 是否真的注册双写、是否拷贝数据，由生效模式的枚举参数决定。
+     * <p>
+     * 具体镜像类由各版本模块注册到 {@link CacheMirrorFactory}，
+     * 本层不编译期依赖任何版本模块。
      *
      * @param cacheCamp 已初始化的缓存集中营
      * @return 对应缓存实现的镜像
@@ -66,18 +68,25 @@ public final class CacheCampUtils {
             throw new IllegalStateException("cacheCamp is not initialized, call init() first: "
                     + cacheCamp.getCacheName());
         }
-        if (oldProxy instanceof AbstractCaffeineCacheProxy) {
-            return new CaffeineCacheMirror(cacheCamp);
-        }
-        if (oldProxy instanceof AbstractGuavaCacheProxy) {
-            return new GuavaCacheMirror(cacheCamp);
-        }
-        throw new IllegalStateException("unsupported cache proxy type: " + oldProxy.getClass().getName());
+        return CacheMirrorFactory.create(oldProxy, cacheCamp);
     }
 
     /**
-     * 解析实际生效的模式：窗口为 0（或 null/负数）时不存在双缓存并行期，
-     * 由枚举自身给出退化目标（INCREMENTAL → NONE，FULL → SNAPSHOT）。
+     * 该同步任务是否需要进入线程池执行。
+     * <p>
+     * 只有「拷贝存量」与「等待预热窗口」是耗时步骤，需要入池；
+     * 其余情况（NONE 或零窗口退化后的纯切换）没有耗时操作，可在调用线程直接完成。
+     */
+    public static boolean requiresPool(CacheCamp cacheCamp) {
+        Objects.requireNonNull(cacheCamp, "cacheCamp must not be null");
+        CacheSyncMode resolved = resolveMode(cacheCamp);
+        return resolved.isNeedCopySnapshot() || hasSyncWindow(cacheCamp.getSyncWindow());
+    }
+
+    /**
+     * 解析实际生效的模式：窗口为 0（或 null/负数）时仅 FULL 退化为 SNAPSHOT；
+     * 其余模式不退化，按同一流程执行（INCREMENTAL 开双写后立即收尾，
+     * REALTIME 系列靠临时缓冲保证拷贝期一致）。
      */
     private static CacheSyncMode resolveMode(CacheCamp cacheCamp) {
         CacheSyncMode mode = Objects.requireNonNull(cacheCamp.getMode(), "sync mode must not be null");

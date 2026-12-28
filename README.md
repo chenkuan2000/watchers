@@ -32,11 +32,12 @@ private WatchersClient watchersClient;
 
 | 模块 | 作用 |
 | --- | --- |
-| `watchers-spring-boot-starter` | **使用方唯一入口**：空壳聚合模块，聚合 `watchers-core`、`spring-boot-starter-aop`、`spring-boot-autoconfigure`，引入即可开箱即用 |
+| `watchers-spring-boot-starter` | **使用方唯一入口**：自动配置（`ComponentAutoConfiguration` / `WatchersFacadeAutoConfiguration` / `WatchersProperties` / `@EnableCacheWatchers`）与 `META-INF` 注册，聚合 `watchers-core` 与四个版本模块 |
 | `watchers-api` | 对外契约：`WatchersClient` 接口与 `CacheConfig` / `CacheSnapshot` / `CacheStatsSnapshot` / `SyncTaskInfo` 等 DTO，不依赖任何框架 |
-| `watchers-core` | 实现：`WatchersManager`、自动配置、缓存代理与同步引擎。**内部实现模块，不面向使用方，不要直接依赖** |
-| `watchers-cache-abstract` | 缓存抽象与 builder 工厂 |
-| `watchers-caffeine2/3`、`watchers-guava21/23` | 各缓存版本适配 |
+| `watchers-core` | 核心实现：`WatchersRegistrar`、`TaskManager`、`SyncTask`、6 个同步模板、`SyncTemplateFactory`、`ProbeMirror`、`WatchAspect`；**只依赖 `watchers-api` 与 `watchers-cache-abstract`**，不直接依赖任何版本实现 |
+| `watchers-cache-abstract` | 缓存抽象契约：`AbstractCacheProxy`、`CacheMirror`、`AbstractCacheMirror`（含 `MirrorContext`）、`AbstractSyncTemplate`、`CacheMirrorFactory` / `CacheProxyFactory` 等工厂 |
+| `watchers-caffeine-abstract` / `watchers-guava-abstract` | Caffeine / Guava 公共抽象：抽象代理、抽象 builder、`AbstractCaffeineCacheMirror` / `AbstractGuavaCacheMirror` |
+| `watchers-caffeine2/3`、`watchers-guava21/23` | 各缓存版本适配：版本代理、builder、`Caffeine2/3CacheMirror`、`Guava21/23CacheMirror` 及对应的代理/镜像注册器（通过工厂自注册解耦） |
 
 ### 使用方式
 
@@ -50,8 +51,9 @@ private WatchersClient watchersClient;
 </dependency>
 ```
 
-`caffeine`、`guava` 在 `watchers-core` 中声明为 `provided`，不会传递进入使用方，
+`caffeine`、`guava` 在各版本模块中声明为 `provided`，不会传递进入使用方，
 需由使用方按自身项目情况自行提供（这也保证组件不替使用方决定缓存版本）。
+starter 聚合了四个版本模块，运行时按使用方 classpath 上实际存在的缓存版本自动装配对应代理与镜像。
 
 starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，使用方无需额外声明 Spring 依赖。
 
@@ -67,51 +69,105 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 
 ### 热替换的同步模式
 
-`cacheReplace(cacheName, newConfig, mode, syncWindow)` 提交异步任务，返回 `SyncTaskInfo`，
+`cacheReplace(cacheName, newConfig, mode, syncWindow)` 提交热替换任务，返回 `SyncTaskInfo`，
 可用 `getTask(taskId)` / `listTasks()` 查询进度。
 
+**执行模型**：
+
+- 无需拷贝存量、也无需等待预热窗口的任务（`NONE`、零窗口退化后的纯切换）在**调用线程直接完成**，
+  提交即终态；
+- 需要拷贝存量或等待窗口的任务放入**单线程池**串行执行（避免多个热替换并发互相干扰），
+  线程池固定 1 个线程、队列容量 20，最多允许 20 个在途（执行中 + 排队中）任务，
+  **超出直接抛 `RejectedExecutionException` 拒绝**，该任务标记为 `FAILED` 并记录原因，不静默排队、不丢弃；
+- 容器关闭时（`DisposableBean#destroy`）执行器关闭，排队中的任务逐个标记 `FAILED` 并记录日志，不静默消失。
+
+`SyncTaskInfo` 是活视图，每次读取都基于内部任务的**不可变状态快照**（状态、开始/结束时间、失败原因
+一次性发布），因此任意时刻查询都不会看到「RUNNING + startTime==0」或「SUCCESS + finishTime==0」这样的撕裂状态。
+
+**同步模式**（`CacheSyncMode`）：
+
+| 模式 | 双写 | 拷贝存量 | 等窗口 | 保留 TTL | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `NONE` | 否 | 否 | 否 | 否 | 只替换实例，新缓存从空开始 |
+| `SNAPSHOT` | 否 | 是 | 否 | 是 | 拷贝当前时刻存量；Caffeine 3.x 保留剩余 TTL，2.x/Guava 按新缓存 TTL 计时 |
+| `INCREMENTAL` | 是 | 否 | 是 | 否 | 只收窗口期内新写入的数据；零窗口不退化，按同一流程立即收尾 |
+| `FULL` | 是 | 是 | 是 | 否 | 存量 + 增量；**唯一保留零窗口退化的模式**（窗口 0 → `SNAPSHOT`） |
+| `REALTIME` | 是 | 是 | 是 | 是 | 临时缓冲 + 两次回放，全程不加锁；拷贝期业务写只进缓冲，回放按停留时长算剩余 TTL，过期即失效；不做额外驱逐 |
+| `REALTIME_CONSISTENT` | 是 | 是 | 是 | 是 | 在 `REALTIME` 基础上，拷贝与首次回放（含三重写交接）持有切换写锁，与业务写互斥；窗口等待不持锁；靠 TTL 对齐自然过期，不做额外驱逐 |
+
+> `FULL` 的拷贝采用 `putIfAbsent`（不覆盖语义，双写先于拷贝开启）；`REALTIME` 系列拷贝期业务写只进临时缓冲，
+> 拷贝完成后回放，因此不会出现旧值覆盖新值。回放中已过期的条目对新实例执行失效（而不是跳过），避免拷贝的旧值残留。
+> `CacheSyncMode` 上的行为参数（`isNeedDualWrite` / `isNeedCopySnapshot` / `isNeedAwaitWindow` / `isPreserveTtl` / `isExclusiveCopy`）
+> 是行为的单一事实来源；`SyncTemplateFactory` 在静态初始化时用探针镜像校验模板实际行为与枚举参数一致，不一致直接 fail-fast。
+
+> **设计如此的并发限制（`REALTIME`，不加锁）**：回放与清空缓冲、回放与三重写之间不是原子的，存在丢写/旧值覆盖新值的窗口；
+> 同一 key 的并发写入镜像回调顺序不保证。需要消除该阶段乱序、且能接受拷贝期短暂阻塞业务写时，使用 `REALTIME_CONSISTENT`。
+> 临时缓冲中停留超过 TTL 的条目只做一次判断（过期即失效），短 TTL 场景不适合使用 `REALTIME` 系列；
+> TTL 基线取自旧缓存配置策略（3.x 按 `Policy.FixedExpiration` 精确计算；2.x 不计算 TTL，回放按新配置 TTL 计时）。
+
 同步流程用**模板方法 + 工厂**实现：`AbstractSyncTemplate` 定义固定骨架
-（开双写 → 拷贝存量 → 等预热窗口 → 驱逐过期），四个钩子默认空实现；
+（开双写/捕获 → 拷贝存量 → 等预热窗口 → 收尾回放），四个钩子默认空实现；
 6 个模式各有一个子类。`SyncTemplateFactory` 以模式为 key 持有模板实例，
 `sync()` 第一步取出模板再执行，没有任何模式分支判断。
 
 每个实现类都**显式重写全部四个钩子**：有自身逻辑的直接实现，没有的调用 `super`。
 这样单看一个类就能确定该模式每一步的行为，不必回溯继承链。下表中 `super` 表示交回父类：
 
-| 模板实现 | 开双写 | 拷贝存量 | 等窗口 | 驱逐过期 |
+| 模板实现 | 开双写/捕获 | 拷贝存量 | 等窗口 | 收尾回放 |
 | --- | --- | --- | --- | --- |
 | `NoneSyncTemplate` | super | super | super | super |
 | `SnapshotSyncTemplate` | super | 拷贝 | super | super |
 | `IncrementalSyncTemplate` | 开双写 | super | 等待 | super |
 | `FullSyncTemplate` | 开双写 | 拷贝 | 等待 | super |
-| `RealtimeSyncTemplate`（废弃） | super | super | super | 驱逐 |
-| `RealtimeConsistentSyncTemplate`（废弃） | super | super | super | super |
+| `RealtimeSyncTemplate` | 开捕获 | 拷贝 + 首刷 + 交接三重写 | 等待 | 二刷 |
+| `RealtimeConsistentSyncTemplate` | super | 持切换写锁执行父类拷贝/首刷/交接 | super | super |
 
-`RealtimeSyncTemplate` 继承 `FullSyncTemplate`，前三步交回父类复用全量逻辑；
-`RealtimeConsistentSyncTemplate` 继承 `RealtimeSyncTemplate`，四步全部交回父类。
+`RealtimeConsistentSyncTemplate` 继承 `RealtimeSyncTemplate`，只把拷贝步骤（含首次回放与三重写交接）
+包进代理的切换写锁临界区，其余步骤交回父类。
 
 摘除双写与替换实例是所有模式共有的收尾动作，写在骨架里而非钩子：
-前者无论成败都执行，后者只在全部步骤成功后执行（失败时老缓存继续服务）。
+摘双写、切实例、重建监控在代理的同一个切换临界区内原子完成（成功路径），
+失败路径在 catch 里摘双写、老缓存继续服务；临时缓冲无论成败都在 finally 中丢弃。
 骨架方法为 `final`，保证这个语义不被子类破坏。
 
-`syncWindow` 是新旧缓存的并行（双写）时长。**为 0 时不存在并行期**，模式按语义自动退化：
+`syncWindow` 是新旧缓存的并行（双写）时长。**未传即为 0**（底层不设默认窗口），**为 0 时不存在并行期**：
 
-- `INCREMENTAL` + 窗口 0 → `NONE`（没有增量可收）
-- `FULL` + 窗口 0 → `SNAPSHOT`（只剩快照部分）
+- `FULL` + 窗口 0 → `SNAPSHOT`（唯一的零窗口退化）
+- `INCREMENTAL` + 窗口 0 → 不退化，开双写后立即收尾（无拷贝、无等待，在调用线程直接完成）
+- `REALTIME` / `REALTIME_CONSISTENT` + 窗口 0 → 不退化，仍走完整流程（捕获 → 拷贝 → 首刷 → 交接 → 二刷）
 
 退化在任务执行的**数据预处理阶段**一次性定稿（`CacheCampUtils.init`）并回写 `CacheCamp`，
 之后按生效模式取模板，不再重复判断窗口。退化后的模板不含双写与等待步骤，直接完成实例替换。
 
+`CacheConfig` 新增 `cacheType`（`caffeine` / `guava`）与 `cacheVersion`（如 Caffeine `2`/`3`、Guava `21`/`23`）：
+由后端从原缓存代理（编译期绑定版本）填充并**强制覆盖**，前端传入无效；`getConfig` / `listConfigs` 返回的配置同样带这两个真实值。
+
 职责划分：
 
 - `CacheCamp`：只存数据
-- `CacheCampUtils`：初始化实例、预处理模式、创建镜像
+- `CacheCampUtils`：初始化实例、预处理模式、创建镜像、判定是否需要入池
 - `AbstractSyncTemplate` 及 6 个子类：流程编排，决定每一步做不做
-- `SyncTemplateFactory`：模式 → 模板实现的映射
-- `AbstractCacheMirror`：提供原子操作（拷贝、双写、等待、驱逐、替换），不判断模式
-- `SyncTask`：任务生命周期与状态
+- `SyncTemplateFactory`：模式 → 模板实现的映射，并校验枚举与模板一致
+- `AbstractCacheMirror`：提供原子操作（拷贝、双写、等待、替换），不判断模式
+- `SyncTask`：任务生命周期与不可变状态快照
 
-新增一个模式：加枚举值 → 写一个模板子类 → 在工厂 map 里登记一行，同步流程无需改动。
+新增一个模式：加枚举值（含行为参数）→ 写一个模板子类 → 在工厂 map 里登记一行，同步流程无需改动。
+
+### 实现边界与已知限制
+
+- **可重建配置 vs 不可还原配置**：新缓存由 `CacheConfig` 重建，`maxSize` / `expireAfterAccess` /
+  `expireAfterWrite` / `expireVariably` / `recordStats` 可还原；原缓存未显式指定 `recordStats` 时，
+  替换会探测原缓存真实统计开关并跟随。**不可还原**：自定义 `Expiry`、`writer`、`removalListener`、
+  `executor` 等 Caffeine/Guava 内部策略（构建器不保留这些对象，已有日志说明）。
+- **TTL 保留**：仅 Caffeine 3.x 支持按 key 搬运剩余 TTL（通过 `Policy.FixedExpiration` 计算剩余时长，
+  写入/更新/读取事件均参与）；Caffeine 2.x 设计决策为**完全不计算 TTL**，拷贝与缓冲回放均不读旧缓存策略、
+  直接按新配置 TTL 计时（TTL 精确失效仅在 3.x 生效）；Guava 无此公开 API，拷贝会重置写入时间（TTL 续期），
+  仅告警一次并依赖新实例自身 TTL 策略淘汰。
+- **Map 视图写操作**：`keySet` / `values` / `entrySet` 的 remove / iterator.remove / `setValue` /
+  `clear` 等写操作都会在双写窗口期内镜像到新实例。
+- **缓存不存在**：写操作（add/addAll/invalidate/invalidateAll/clearCache/cleanUp）为空操作，不抛异常；
+  查询返回空数据；`cacheReplace` 对不存在的缓存会生成 FAILED 任务并记录原因。
+- **开关关闭**：Bean（`WatchersManager`）始终存在，所有方法返回空数据/空操作。
 
 ## 环境支持
 

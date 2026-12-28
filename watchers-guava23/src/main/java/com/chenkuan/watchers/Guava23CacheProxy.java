@@ -31,7 +31,7 @@ public class Guava23CacheProxy extends AbstractGuavaCacheProxy {
 
     @Override
     @SuppressWarnings("unchecked")
-    public void replaceCache(Object newCache) {
+    protected void swapInstance(Object newCache) {
         this.cache = (Cache<Object, Object>) newCache;
     }
 
@@ -134,5 +134,8 @@ public class Guava23CacheProxy extends AbstractGuavaCacheProxy {
         cache.cleanUp();
     }
 
-
+    @Override
+    public int cacheVersion() {
+        return 23;
+    }
 }

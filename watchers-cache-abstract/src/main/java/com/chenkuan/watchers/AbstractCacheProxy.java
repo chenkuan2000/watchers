@@ -28,12 +28,114 @@ public abstract class AbstractCacheProxy {
      */
     protected volatile boolean sync = false;
 
-    public abstract void replaceCache(Object cache);
+    /**
+     * 切换屏障：业务写用读锁（平时完全并行，无竞争开销），
+     * 切换临界区用写锁（与所有在途写互斥）。
+     * 公平锁：切换请求排队后，新到的业务写不会无限插队饿死切换。
+     */
+    private final java.util.concurrent.locks.ReentrantReadWriteLock switchLock =
+            new java.util.concurrent.locks.ReentrantReadWriteLock(true);
+
+    /**
+     * 替换缓存实例。统一入口：在切换临界区内执行，与业务写互斥。
+     * 子类只实现 {@link #swapInstance(Object)} 的原始赋值，不再各自加锁
+     */
+    public final void replaceCache(Object cache) {
+        switchLock.writeLock().lock();
+        try {
+            swapInstance(cache);
+        } finally {
+            switchLock.writeLock().unlock();
+        }
+    }
+
+    /**
+     * 切换实例的原始动作（子类实例字段赋值）。
+     * 只允许在持有切换写锁的临界区内调用（replaceCache / switchAtomically）
+     */
+    protected abstract void swapInstance(Object newCache);
+
+    /**
+     * 原子切换：在同一个写锁临界区内完成「摘双写 → 切实例 → 重建监控」，
+     * 业务写要么整体落在旧实例（含双写），要么整体落在新实例，不存在丢写窗口。
+     * <p>
+     * 顺序说明：先摘双写再切实例——摘除后到切换前的写只落旧实例，
+     * 但这段区间被写锁封闭，外部不可见；切换完成后监控重建也在锁内，
+     * 监控查询不会看到「缓存消失」的中间态。
+     *
+     * @param newCache        新缓存实例
+     * @param afterSwitch     切换后的收尾（重建 Watchers 等），在锁内执行
+     */
+    public final void switchAtomically(Object newCache, Runnable afterSwitch) {
+        switchLock.writeLock().lock();
+        try {
+            stopSync();
+            swapInstance(newCache);
+            if (afterSwitch != null) {
+                afterSwitch.run();
+            }
+        } finally {
+            switchLock.writeLock().unlock();
+        }
+    }
 
     /**
      * 获取缓存才能实例
      */
     public abstract Object getExample();
+
+    /**
+     * 原缓存是否开启统计。由各版本代理用自身编译期 API 直接实现（Caffeine 走
+     * {@code policy().isRecordingStats()}，Guava 读内部字段），
+     * 上层不再做跨版本的反射嗅探；无法探测返回 {@code null}（构建器按默认开启处理）
+     */
+    public abstract Boolean isRecordingStats();
+
+    /**
+     * 缓存实现类型标识（如 {@code caffeine} / {@code guava}）。
+     * 各版本代理在装配时即确定类型，直接返回常量，不做运行时嗅探
+     */
+    public abstract String cacheType();
+
+    /**
+     * 缓存实现的大版本号（如 Caffeine 2/3，Guava 21/23）。
+     * 各版本代理模块编译期绑定具体版本，直接返回常量
+     */
+    public abstract int cacheVersion();
+
+    // ==================== 写操作抽象声明 ====================
+    // 各代理实现必须提供以下写操作，供 WatchersRegistrar 直接调用，
+    // 不再经过反射（避免反射开销与异常类型语义丢失）
+
+    /**
+     * 写入单个条目（双写窗口期内同步到新实例）
+     */
+    public abstract void put(Object key, Object value);
+
+    /**
+     * 批量写入条目（双写窗口期内同步到新实例）
+     */
+    public abstract void putAll(Map<?, ?> map);
+
+    /**
+     * 按 key 失效
+     */
+    public abstract void invalidate(Object key);
+
+    /**
+     * 按多个 key 失效
+     */
+    public abstract void invalidateAll(Iterable<?> keys);
+
+    /**
+     * 全部失效（清空）
+     */
+    public abstract void invalidateAll();
+
+    /**
+     * 清理过期条目
+     */
+    public abstract void cleanUp();
 
     /**
      * 注册镜像，开启双写
@@ -56,12 +158,42 @@ public abstract class AbstractCacheProxy {
         return mirror;
     }
 
+    /**
+     * 业务写统一入口：持切换屏障的读锁执行。
+     * 读锁之间完全并行，只有切换临界区（写锁）会短暂互斥，
+     * 保证「写旧实例 + 镜像双写」与「切实例」不会交错。
+     */
     protected void runWrite(Runnable action) {
-        action.run();
+        switchLock.readLock().lock();
+        try {
+            action.run();
+        } finally {
+            switchLock.readLock().unlock();
+        }
     }
 
     protected <T> T runWrite(Supplier<T> action) {
-        return action.get();
+        switchLock.readLock().lock();
+        try {
+            return action.get();
+        } finally {
+            switchLock.readLock().unlock();
+        }
+    }
+
+    /**
+     * 持切换写锁执行一段同步动作：与所有业务写（runWrite 读锁）互斥。
+     * 供 REALTIME_CONSISTENT 在「拷贝存量 + 首次回放」阶段使用，
+     * 该阶段没有在途业务写，消除并发乱序；窗口等待不得放进此临界区，
+     * 否则整个预热期业务写被冻结。
+     */
+    public void runExclusive(Runnable action) {
+        switchLock.writeLock().lock();
+        try {
+            action.run();
+        } finally {
+            switchLock.writeLock().unlock();
+        }
     }
 
     protected void mirrorPut(Object key, Object value) {
@@ -309,17 +441,53 @@ public abstract class AbstractCacheProxy {
 
             @Override
             public Set<Object> keySet() {
-                return delegate.keySet();
+                //视图写操作必须走双写镜像，否则热替换窗口内新实例丢数据
+                return MirroredViews.keySet(delegate.keySet(),
+                        key -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidate(key);
+                            }
+                        }),
+                        () -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidateAll();
+                            }
+                        }));
             }
 
             @Override
             public Collection<Object> values() {
-                return delegate.values();
+                return MirroredViews.values(delegate.values(), delegate.entrySet(),
+                        key -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidate(key);
+                            }
+                        }),
+                        () -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidateAll();
+                            }
+                        }));
             }
 
             @Override
             public Set<Entry<Object, Object>> entrySet() {
-                return delegate.entrySet();
+                return MirroredViews.entrySet(delegate.entrySet(),
+                        key -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidate(key);
+                            }
+                        }),
+                        (key, value) -> runWrite(() -> {
+                            if (sync) {
+                                mirrorPut(key, value);
+                            }
+                        }),
+                        () -> runWrite(() -> {
+                            if (sync) {
+                                mirrorInvalidateAll();
+                            }
+                        }));
             }
 
             @Override

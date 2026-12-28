@@ -10,6 +10,9 @@ import com.chenkuan.watchers.SyncTaskInfo;
  * 因为任务在后台线程执行、状态由 volatile 更新，
  * 若在此处做快照，调用方轮询将永远读不到终态变化。
  * <p>
+ * 每次读取都取内部任务的同一个不可变 {@link SyncTask.Snapshot}
+ * （状态 + 时间戳 + 失败原因整体发布），避免跨方法多次读 volatile 看到撕裂状态。
+ * <p>
  * 放在 {@code task} 包是为了让 {@link TaskManager} 直接对外返回 API 类型，
  * 上层（如 {@code WatchersManager}）不再需要知道 {@link SyncTask} 与适配过程。
  *
@@ -30,26 +33,23 @@ public class SyncTaskInfoAdapter implements SyncTaskInfo {
 
     @Override
     public String getCacheName() {
-        // SyncTask 本身不再持有 cacheName（由 @Data 生成的 getter 只有 getCacheCamp），
-        // 缓存名存在 CacheCamp 里，这里转发一次
         CacheCamp cacheCamp = task.getCacheCamp();
         return cacheCamp == null ? null : cacheCamp.getCacheName();
     }
 
     @Override
     public SyncStatus getStatus() {
-        return toSyncStatus(task.getStatus());
+        return toSyncStatus(task.getSnapshot().getStatus());
     }
 
     @Override
     public boolean isFinished() {
-        SyncStatus status = getStatus();
-        return status == SyncStatus.SUCCESS || status == SyncStatus.FAILED;
+        return isFinishedStatus(task.getSnapshot().getStatus());
     }
 
     @Override
     public boolean isSuccess() {
-        return getStatus() == SyncStatus.SUCCESS;
+        return task.getSnapshot().getStatus() == SyncTaskStatus.SUCCESS;
     }
 
     @Override
@@ -59,17 +59,21 @@ public class SyncTaskInfoAdapter implements SyncTaskInfo {
 
     @Override
     public long getStartTime() {
-        return task.getStartTime();
+        return task.getSnapshot().getStartTime();
     }
 
     @Override
     public long getFinishTime() {
-        return task.getFinishTime();
+        return task.getSnapshot().getFinishTime();
     }
 
     @Override
     public String getFailureMessage() {
-        return task.getFailureMessage();
+        return task.getSnapshot().getFailureMessage();
+    }
+
+    private static boolean isFinishedStatus(SyncTaskStatus status) {
+        return status == SyncTaskStatus.SUCCESS || status == SyncTaskStatus.FAILED;
     }
 
     private static SyncStatus toSyncStatus(SyncTaskStatus status) {

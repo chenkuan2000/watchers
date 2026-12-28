@@ -11,10 +11,11 @@
     <artifactId>watchers-spring-boot-starter</artifactId>
 
     <description>
-        使用方唯一入口：空壳聚合模块，不含任何代码。
-        聚合 watchers-core（实现与自动配置）以及 Spring Boot 基础依赖，
-        使用方引入本坐标即可开箱即用。
-        注意：caffeine / guava 不在此聚合，由使用方自行提供，避免替使用方决定缓存版本。
+        使用方唯一入口：聚合 watchers-core（编排实现）与 4 个缓存版本模块，
+        并承载 Spring Boot 自动配置（ComponentAutoConfiguration / WatchersFacadeAutoConfiguration
+        与 META-INF 注册文件），引入本坐标即可开箱即用。
+        注意：caffeine / guava 本体在各版本模块中为 provided，不在此聚合，
+        由使用方自行提供，避免替使用方决定缓存版本。
         注意：watchers-core 不面向使用方，请勿直接依赖；使用方只引本 starter 即可。
     </description>
 
@@ -22,10 +23,35 @@
 
     <dependencies>
 
-        <!-- 实现与自动配置（含 spring.factories / AutoConfiguration.imports 注册） -->
+        <!-- 编排实现：Registrar / 同步引擎 / 模板子类 / 切面 -->
         <dependency>
             <groupId>io.github.chenkuan2000</groupId>
             <artifactId>watchers-core</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
+        <!-- 版本模块：代理 / 构建器 / 监控 builder / 镜像，装配时注册到各工厂 -->
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-caffeine2</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-caffeine3</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-guava21</artifactId>
+            <version>0.0.9-SNAPSHOT</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.github.chenkuan2000</groupId>
+            <artifactId>watchers-guava23</artifactId>
             <version>0.0.9-SNAPSHOT</version>
         </dependency>
 

@@ -1,7 +1,7 @@
 package com.chenkuan.watchers.cache.config;
 
 import com.chenkuan.watchers.api.WatchersClient;
-import com.chenkuan.watchers.cache.client.WatchersManager;
+import com.chenkuan.watchers.cache.watchers.WatchersManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
