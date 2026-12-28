@@ -21,6 +21,8 @@
     <version>0.0.9-SNAPSHOT</version>
     <packaging>pom</packaging>
 
+    <name>watchers</name>
+    <description>基于 Spring Boot 生态开发的开箱即用缓存监控组件</description>
     <url>https://github.com/chenkuan2000/watchers</url>
 
     <modules>
@@ -168,6 +170,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-gpg-plugin</artifactId>
                 <version>3.1.0</version>
+                <configuration>
+                    <!-- 本机 gpg 不在 PATH 中，显式指向 Git 自带的 gpg，发布时无需额外配 PATH -->
+                    <executable>C:\Program Files\Git\usr\bin\gpg.exe</executable>
+                </configuration>
                 <executions>
                     <execution>
                         <id>sign-artifacts</id>
