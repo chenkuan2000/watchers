@@ -2,6 +2,7 @@ package com.chenkuan.watchers;
 
 import com.chenkuan.watchers.factory.CacheProxyFactory;
 import com.google.common.cache.Cache;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 /**
@@ -13,7 +14,7 @@ import org.springframework.beans.factory.InitializingBean;
  *
  * @author chenkuan
  */
-public class Guava23CacheProxyFactory implements CacheProxyFactory.ProxyCreator, InitializingBean {
+public class Guava23CacheProxyFactory implements CacheProxyFactory.ProxyCreator, InitializingBean, DisposableBean {
 
     /**
      * Guava 23.x 独有的版本特征类
@@ -30,6 +31,11 @@ public class Guava23CacheProxyFactory implements CacheProxyFactory.ProxyCreator,
      */
     public void register() {
         CacheProxyFactory.register(this);
+    }
+
+    @Override
+    public void destroy() {
+        CacheProxyFactory.unregister(this);
     }
 
     @Override

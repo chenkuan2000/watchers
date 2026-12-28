@@ -6,6 +6,7 @@ import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.factory.WatchersBuilderFactory;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Policy;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 import java.time.Duration;
@@ -16,11 +17,21 @@ import java.util.concurrent.TimeUnit;
  * @author chenkuan
  */
 
-public class Caffeine3WatchersBuilder implements CaffeineWatchersBuilder, InitializingBean {
+public class Caffeine3WatchersBuilder implements CaffeineWatchersBuilder, InitializingBean, DisposableBean {
 
     @Override
     public void afterPropertiesSet() {
         WatchersBuilderFactory.register(Cache.class, this);
+    }
+
+    @Override
+    public void unregister() {
+        WatchersBuilderFactory.unregister(Cache.class, this);
+    }
+
+    @Override
+    public void destroy() {
+        unregister();
     }
 
     @Override
@@ -57,7 +68,7 @@ public class Caffeine3WatchersBuilder implements CaffeineWatchersBuilder, Initia
                         .cacheType("caffeine")
                         .cacheVersion(3)
                         .build()
-                : cacheConfig;
+                : cacheConfig.copy();
         cacheConfig.setCacheType("caffeine");
         cacheConfig.setCacheVersion(3);
 

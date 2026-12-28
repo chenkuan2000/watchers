@@ -92,7 +92,7 @@ public class CaffeineWatchers extends Watchers {
             configuredTtlMillis = accessTtlMillis;
         }
 
-        int cap = (limit == null || limit <= 0) ? Integer.MAX_VALUE : limit;
+        int cap = normalizeLimit(limit);
         List<CacheEntrySnapshot> entries = new ArrayList<>();
 
         for (Object key : asMap.keySet()) {
@@ -116,11 +116,18 @@ public class CaffeineWatchers extends Watchers {
     /**
      * 只读遍历 key。用 {@code asMap().keySet()} 的拷贝，不累加命中/未命中统计，
      * 也避免调用方拿到活视图后误改缓存。
+     * 条数超过硬上限 {@value #MAX_ENTRIES_SIZE} 时截断，防止大缓存触发全量拷贝膨胀。
      */
     @Override
     public java.util.Set<Object> readKeys() {
-        return java.util.Collections.unmodifiableSet(
-                new java.util.LinkedHashSet<>(caffeineCache.asMap().keySet()));
+        java.util.Set<Object> keys = new java.util.LinkedHashSet<>();
+        for (Object key : caffeineCache.asMap().keySet()) {
+            if (keys.size() >= MAX_ENTRIES_SIZE) {
+                break;
+            }
+            keys.add(key);
+        }
+        return java.util.Collections.unmodifiableSet(keys);
     }
 
     private Long remainingTtl(Policy<Object, Object> policy,

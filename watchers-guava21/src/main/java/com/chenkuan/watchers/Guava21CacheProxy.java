@@ -47,15 +47,19 @@ public class Guava21CacheProxy extends AbstractGuavaCacheProxy {
 
     @Override
     public Object get(Object key, Callable<?> loader) throws ExecutionException {
-        if (!sync) {
-            return cache.get(key, loader);
-        }
-        return cache.get(key, () -> {
-            Object value = loader.call();
-            if (value != null) {
-                mirrorPut(key, value);
+        //loader 回调里的镜像回填是写语义：整体持切换屏障读锁；
+        //受检异常 ExecutionException 原样透传
+        return runWriteChecked(() -> {
+            if (!sync) {
+                return cache.get(key, loader);
             }
-            return value;
+            return cache.get(key, () -> {
+                Object value = loader.call();
+                if (value != null) {
+                    mirrorPut(key, value);
+                }
+                return value;
+            });
         });
     }
 

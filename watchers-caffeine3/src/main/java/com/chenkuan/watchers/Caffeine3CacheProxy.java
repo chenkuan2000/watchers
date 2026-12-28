@@ -43,15 +43,18 @@ public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public @PolyNull Object get(Object var1, Function<? super Object, ?> var2) {
-        if (!sync) {
-            return cache.get(var1, var2);
-        }
-        return cache.get(var1, key -> {
-            Object value = var2.apply(key);
-            if (value != null) {
-                mirrorPut(key, value);
+        //loader 回调里的镜像回填是写语义：整体持切换屏障读锁，防止「旧 loader 在切换后回填」
+        return runWrite(() -> {
+            if (!sync) {
+                return cache.get(var1, var2);
             }
-            return value;
+            return cache.get(var1, key -> {
+                Object value = var2.apply(key);
+                if (value != null) {
+                    mirrorPut(key, value);
+                }
+                return value;
+            });
         });
     }
 
@@ -62,15 +65,17 @@ public class Caffeine3CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public Map<Object, Object> getAll(Iterable<?> var1, Function<? super Set<?>, ? extends Map<?, ?>> var2) {
-        if (!sync) {
-            return cache.getAll(var1, var2);
-        }
-        return cache.getAll(var1, keys -> {
-            Map<?, ?> loaded = var2.apply(keys);
-            if (loaded != null && !loaded.isEmpty()) {
-                mirrorPutAll(loaded);
+        return runWrite(() -> {
+            if (!sync) {
+                return cache.getAll(var1, var2);
             }
-            return loaded;
+            return cache.getAll(var1, keys -> {
+                Map<?, ?> loaded = var2.apply(keys);
+                if (loaded != null && !loaded.isEmpty()) {
+                    mirrorPutAll(loaded);
+                }
+                return loaded;
+            });
         });
     }
 

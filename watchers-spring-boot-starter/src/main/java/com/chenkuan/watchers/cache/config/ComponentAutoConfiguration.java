@@ -138,22 +138,22 @@ public class ComponentAutoConfiguration {
     }
 
     /**
-     * 23.x 工厂项必须先于 21.x 注册：21.x 不做版本判否，靠注册顺序兜底
+     * 21.x 工厂项通过「缺席特征类」判否（FluentFuture 不存在才匹配），版本判定自洽；
+     * 不再要求 23.x 先注册（Order 仅保留为建议顺序）
      */
-    @Order(1)
-    @ConditionalOnClass(name = Guava23CacheProxyFactory.VERSION_MARKER)
-    @Bean("guava23CacheProxyFactory")
-    public Guava23CacheProxyFactory guava23CacheProxyFactory() {
-        return new Guava23CacheProxyFactory();
-    }
-
-    @Order(1)
-    @DependsOn("guava23CacheProxyFactory")
+    @Order(2)
     @ConditionalOnClass(name = GUAVA)
     @ConditionalOnMissingClass(Guava23CacheProxyFactory.VERSION_MARKER)
     @Bean("guava21CacheProxyFactory")
     public Guava21CacheProxyFactory guava21CacheProxyFactory() {
         return new Guava21CacheProxyFactory();
+    }
+
+    @Order(1)
+    @ConditionalOnClass(name = Guava23CacheProxyFactory.VERSION_MARKER)
+    @Bean("guava23CacheProxyFactory")
+    public Guava23CacheProxyFactory guava23CacheProxyFactory() {
+        return new Guava23CacheProxyFactory();
     }
 
     @Order(1)
@@ -195,7 +195,7 @@ public class ComponentAutoConfiguration {
 
     /**
      * 工厂注册收口 Bean：强制实例化当前类路径上存在的全部版本工厂 / 镜像注册 Bean
-     * （触发各自 afterPropertiesSet 完成注册）。
+     * （触发各自 afterPropertiesSet 完成注册；各自实现 DisposableBean，容器关闭时带 owner 校验注销）。
      * <p>
      * 这里刻意按 <b>Bean 名称</b> 通过 {@link ListableBeanFactory} 惰性获取，而不是把各版本
      * 工厂类型写成方法参数：方法参数上的类型引用会在自动配置解析阶段触发类加载，
@@ -208,7 +208,7 @@ public class ComponentAutoConfiguration {
      */
     @Bean("cacheFactoryBootstrap")
     public CacheFactoryBootstrap cacheFactoryBootstrap(ListableBeanFactory beanFactory) {
-        // 触发顺序敏感：Guava 23 先于 21（21 不做版本判否，靠注册顺序兜底）
+        // 版本判定由各工厂项的「存在类 / 缺席类」自洽完成，注册顺序不再影响正确性
         createIfPresent(beanFactory, "caffeineCacheProxyFactory");
         createIfPresent(beanFactory, "caffeineCacheMirrorRegistrar");
         createIfPresent(beanFactory, "guava23CacheProxyFactory");

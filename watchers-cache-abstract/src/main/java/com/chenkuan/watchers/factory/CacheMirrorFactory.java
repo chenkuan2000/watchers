@@ -13,6 +13,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>
  * 各缓存版本模块在装配时注册自己的创建器（key 为版本代理类），
  * 编排层只按运行时代理类型查表创建镜像，不编译期依赖任何具体版本模块。
+ * <p>
+ * 生命周期：JVM 级静态状态；{@link #register(Class, MirrorCreator)} 按 key 幂等覆盖；
+ * {@link #unregister(Class, MirrorCreator)} 带 owner 校验，只移除与入参同一实例的注册项，
+ * 供容器关闭或测试清理使用。
  *
  * @author chenkuan
  */
@@ -35,6 +39,23 @@ public final class CacheMirrorFactory {
         Objects.requireNonNull(proxyType, "proxyType must not be null");
         Objects.requireNonNull(creator, "creator must not be null");
         MIRROR_CREATOR_MAP.put(proxyType, creator);
+    }
+
+    /**
+     * 注销镜像创建器（带 owner 校验）：仅当当前注册项与 {@code creator} 是同一实例时才移除
+     */
+    public static void unregister(Class<?> proxyType, MirrorCreator creator) {
+        if (proxyType == null || creator == null) {
+            return;
+        }
+        MIRROR_CREATOR_MAP.remove(proxyType, creator);
+    }
+
+    /**
+     * 清空注册表（仅测试或容器完全关闭时使用）
+     */
+    public static void clear() {
+        MIRROR_CREATOR_MAP.clear();
     }
 
     /**

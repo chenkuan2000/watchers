@@ -96,7 +96,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
             return null;
         }
         Watchers watchers = watchersRegistrar.getWatchers(cacheName);
-        return watchers == null ? null : watchers.getConfig();
+        return watchers == null ? null : copyConfig(watchers.getConfig());
     }
 
     @Override
@@ -106,7 +106,15 @@ public class WatchersManager implements WatchersClient, InitializingBean {
         }
         return watchersRegistrar.getWatchers().values().stream()
                 .map(Watchers::getConfig)
+                .map(WatchersManager::copyConfig)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 出口防御拷贝：返回快照，调用方修改返回值不影响内部配置
+     */
+    private static CacheConfig copyConfig(CacheConfig config) {
+        return config == null ? null : config.copy();
     }
 
     @Override
@@ -372,7 +380,7 @@ public class WatchersManager implements WatchersClient, InitializingBean {
                 cacheName,
                 resolveCacheKind(watchers),
                 watchers.getSize(),
-                watchers.getConfig(),
+                copyConfig(watchers.getConfig()),
                 stats
         );
     }

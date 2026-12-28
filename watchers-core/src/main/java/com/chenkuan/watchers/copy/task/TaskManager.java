@@ -26,13 +26,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 任务管理中心。
  * <p>
- * 执行模型分两条路：
- * <ul>
- *   <li><b>直接执行</b>：无需拷贝存量、也无需等待预热窗口的任务（如 NONE、零窗口退化后的纯切换），
- *       操作本身很轻，直接在调用线程完成，提交即终态；</li>
- *   <li><b>入池执行</b>：需要拷贝存量或等待窗口的任务（可能有耗时拷贝与窗口 sleep），
- *       放入单线程池串行执行，避免多个热替换并发执行互相干扰。</li>
- * </ul>
+ * 执行模型：<b>所有替换任务统一进入单线程池串行执行</b>（提交即返回，执行在后台线程），
+ * 不再区分「轻量任务在调用线程直接完成」。原因：切换的目标实例只有一份，
+ * 替换任务的提交顺序必须等于生效顺序；若轻量任务（NONE、零窗口 INCREMENTAL）
+ * 在调用线程直接切换，可能插队覆盖在途长任务（FULL / REALTIME）的结果，
+ * 造成「先提交的结果覆盖后提交的结果」。统一入池后，提交顺序 = 执行顺序 = 切换顺序。
+ * <p>
  * 线程池固定 1 个线程、队列容量 {@value #QUEUE_CAPACITY}，在途（执行中 + 排队中）总数上限
  * {@value #MAX_IN_FLIGHT}，超出时直接抛 {@link RejectedExecutionException} 拒绝，
  * 不静默排队、不丢弃任务。
@@ -86,32 +85,20 @@ public class TaskManager implements DisposableBean {
     }
 
     /**
-     * 提交任务。
-     * <ul>
-     *   <li>无需入池的任务：在调用线程直接执行，提交即终态；失败异常向上抛出</li>
-     *   <li>需要入池的任务：占用许可后提交单线程池，在途已满时标记任务失败并抛拒绝异常</li>
-     * </ul>
+     * 提交任务：占用在途许可后写入单线程池异步执行。
+     * <p>
+     * 所有任务（含 NONE 等轻量切换）一律入池，保证全局提交顺序与切换顺序一致；
+     * 在途已满或执行器拒绝时标记任务失败并抛拒绝异常，不静默丢弃。
      */
     public void submit(SyncTask task) {
         Objects.requireNonNull(task, "task");
-        // 先登记再执行/入池：保证任务一出现，按 id 就一定查得到
+        // 先登记再入池：保证任务一出现，按 id 就一定查得到
         tasks.put(task.getId(), task);
         evictFinishedTasks();
 
         if (shutdown.get()) {
             task.reject("TaskManager 已关闭，拒绝执行同步任务");
             throw new RejectedExecutionException("TaskManager is shut down, task rejected: " + task.getId());
-        }
-
-        if (!task.isPooled()) {
-            // 纯切换：无拷贝、无窗口，轻量操作直接在调用线程完成，提交即终态。
-            // 失败已由 SyncTask 标记到任务视图上，这里只记日志，不把异常抛给调用方
-            try {
-                task.execute();
-            } catch (Throwable t) {
-                log.error("缓存同步失败 id={}", task.getId(), t);
-            }
-            return;
         }
 
         if (!inFlight.tryAcquire()) {

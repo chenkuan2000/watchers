@@ -14,6 +14,25 @@ import com.chenkuan.watchers.CacheConfig;
 
 public abstract class Watchers {
 
+    /**
+     * 条目内容 / key 遍历的硬上限：单次最多返回多少条。
+     * <p>
+     * 防止大缓存一次性构造全量快照导致内存暴涨与敏感信息过量暴露；
+     * {@code readEntries(null)} 或超限的 limit 一律收敛到该值。
+     */
+    public static final int MAX_ENTRIES_SIZE = 10_000;
+
+    /**
+     * 把调用方传入的 limit 收敛到合法范围：{@code null} / 非正 / 超过硬上限都按硬上限处理。
+     * 该收敛属于行为契约变更：此前 {@code null} 表示不限制（全量拉取）。
+     */
+    public static int normalizeLimit(Integer limit) {
+        if (limit == null || limit <= 0 || limit > MAX_ENTRIES_SIZE) {
+            return MAX_ENTRIES_SIZE;
+        }
+        return limit;
+    }
+
     public abstract String getName();
 
     public abstract Long getSize();
@@ -41,7 +60,8 @@ public abstract class Watchers {
      *   <li>并发下允许读到不一致的瞬时状态，但不能抛异常。</li>
      * </ul>
      *
-     * @param limit 最多返回多少条；{@code null} 或非正数表示不限制
+     * @param limit 最多返回多少条；{@code null} 或非正数按默认硬上限
+     *              {@value #MAX_ENTRIES_SIZE} 处理（不再表示不限制）
      * @return 条目快照；默认不可读，返回空列表
      */
     public java.util.List<com.chenkuan.watchers.CacheEntrySnapshot> readEntries(Integer limit) {

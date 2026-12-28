@@ -42,15 +42,18 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
 
     @Override
     public @Nullable Object get(@NonNull Object key, @NonNull Function<? super Object, ?> mappingFunction) {
-        if (!sync) {
-            return cache.get(key, mappingFunction);
-        }
-        return cache.get(key, k -> {
-            Object value = mappingFunction.apply(k);
-            if (value != null) {
-                mirrorPut(k, value);
+        //loader 回调里的镜像回填是写语义：整体持切换屏障读锁，防止「旧 loader 在切换后回填」
+        return runWrite(() -> {
+            if (!sync) {
+                return cache.get(key, mappingFunction);
             }
-            return value;
+            return cache.get(key, k -> {
+                Object value = mappingFunction.apply(k);
+                if (value != null) {
+                    mirrorPut(k, value);
+                }
+                return value;
+            });
         });
     }
 
@@ -63,16 +66,17 @@ public class Caffeine2CacheProxy extends AbstractCaffeineCacheProxy implements C
     public @NonNull Map<@NonNull Object, @NonNull Object> getAll(
             @NonNull Iterable<?> keys,
             @NonNull Function<@NonNull Iterable<?>, Map<@NonNull Object, @NonNull Object>> mappingFunction) {
-        if (!sync) {
-            return cache.getAll(keys, mappingFunction);
-        }
-        return cache.getAll(keys, k -> {
-            Map<Object, Object> loaded = mappingFunction.apply(k);
-            if (loaded != null && !loaded.isEmpty()) {
-                mirrorPutAll(loaded);
+        return runWrite(() -> {
+            if (!sync) {
+                return cache.getAll(keys, mappingFunction);
             }
-            assert loaded != null;
-            return loaded;
+            return cache.getAll(keys, k -> {
+                Map<Object, Object> loaded = mappingFunction.apply(k);
+                if (loaded != null && !loaded.isEmpty()) {
+                    mirrorPutAll(loaded);
+                }
+                return loaded;
+            });
         });
     }
 

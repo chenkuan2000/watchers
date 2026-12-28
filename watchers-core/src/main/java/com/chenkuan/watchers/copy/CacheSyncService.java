@@ -53,11 +53,13 @@ public class CacheSyncService {
         Objects.requireNonNull(mode, "mode must not be null");
         Objects.requireNonNull(syncWindow, "syncWindow must not be null");
 
-        if (newCacheConfig.getCacheName() == null || newCacheConfig.getCacheName().isEmpty()) {
-            newCacheConfig.setCacheName(cacheName);
+        // 入口防御拷贝：不修改调用方传入的配置对象
+        CacheConfig copiedConfig = newCacheConfig.copy();
+        if (copiedConfig.getCacheName() == null || copiedConfig.getCacheName().isEmpty()) {
+            copiedConfig.setCacheName(cacheName);
         }
 
-        CacheCamp cacheCamp = new CacheCamp(cacheName, newCacheConfig, mode, syncWindow, watchersRegistrar);
+        CacheCamp cacheCamp = new CacheCamp(cacheName, copiedConfig, mode, syncWindow, watchersRegistrar);
         SyncTask task = new SyncTask(cacheCamp);
         taskManager.submit(task);
         return taskManager.getTask(task.getId());

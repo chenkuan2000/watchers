@@ -4,15 +4,37 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
+ * WatchersBuilder 注册表：类型（缓存实现接口/父类）→ watchers 构建器。
+ * <p>
+ * 生命周期：JVM 级静态状态；{@link #register(Class, Object)} 按 key 幂等覆盖；
+ * {@link #unregister(Class, Object)} 带 owner 校验，只移除与入参同一实例的注册项，
+ * 供容器关闭或测试清理使用。
+ *
  * @author chenkuan
  */
-
 public class WatchersBuilderFactory {
 
     private static final Map<Class<?>, Object> CREATOR_MAP = new ConcurrentHashMap<>();
 
-    public static void register(Class<?> clazz, Object creator){
-        CREATOR_MAP.put(clazz,creator);
+    public static void register(Class<?> clazz, Object creator) {
+        CREATOR_MAP.put(clazz, creator);
+    }
+
+    /**
+     * 注销（带 owner 校验）：仅当当前注册项与 {@code creator} 是同一实例时才移除
+     */
+    public static void unregister(Class<?> clazz, Object creator) {
+        if (clazz == null || creator == null) {
+            return;
+        }
+        CREATOR_MAP.remove(clazz, creator);
+    }
+
+    /**
+     * 清空注册表（仅测试或容器完全关闭时使用）
+     */
+    public static void clear() {
+        CREATOR_MAP.clear();
     }
 
     public static Object get(Class<?> clazz) {

@@ -5,17 +5,28 @@ import com.chenkuan.watchers.watchers.GuavaWatchers;
 import com.chenkuan.watchers.watchers.Watchers;
 import com.chenkuan.watchers.factory.WatchersBuilderFactory;
 import com.google.common.cache.Cache;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 /**
  * @author chenkuan
  */
 
-public class Guava23WatchersBuilder implements GuavaWatchersBuilder, InitializingBean {
+public class Guava23WatchersBuilder implements GuavaWatchersBuilder, InitializingBean, DisposableBean {
 
     @Override
     public void afterPropertiesSet() {
         WatchersBuilderFactory.register(Cache.class, this);
+    }
+
+    @Override
+    public void unregister() {
+        WatchersBuilderFactory.unregister(Cache.class, this);
+    }
+
+    @Override
+    public void destroy() {
+        unregister();
     }
 
     @Override
@@ -31,7 +42,7 @@ public class Guava23WatchersBuilder implements GuavaWatchersBuilder, Initializin
                         .cacheType("guava")
                         .cacheVersion(23)
                         .build()
-                : cacheConfig;
+                : cacheConfig.copy();
         cacheConfig.setCacheType("guava");
         cacheConfig.setCacheVersion(23);
 

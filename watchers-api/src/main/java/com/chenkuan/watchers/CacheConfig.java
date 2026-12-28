@@ -141,6 +141,18 @@ public class CacheConfig {
         this.cacheVersion = cacheVersion;
     }
 
+    /**
+     * 防御性拷贝：返回字段完全一致的新实例。
+     * <p>
+     * 所有字段均为不可变类型（String / Number / Boolean / Duration / TimeUnit），浅拷贝即安全。
+     * 对外出入口统一使用拷贝：入口拷贝保证不修改调用方传入对象，
+     * 出口拷贝保证调用方修改返回值不会污染内部配置。
+     */
+    public CacheConfig copy() {
+        return new CacheConfig(cacheName, initializeSize, maxSize, expireAfterAccess, expireAfterWrite,
+                timeUnit, expireVariably, recordStats, cacheType, cacheVersion);
+    }
+
     public static CacheConfigBuilder builder() {
         return new CacheConfigBuilder();
     }

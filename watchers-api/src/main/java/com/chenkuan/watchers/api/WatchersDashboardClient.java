@@ -87,15 +87,20 @@ public interface WatchersDashboardClient {
      * 也无法在热替换后保证看到的是当前实例。
      * <p>
      * <b>注意</b>：读取只做遍历，不写入、不改变任何条目，也不会累加命中/未命中统计。
+     * <p>
+     * <b>上限</b>：单次最多返回 {@code 10_000} 条（硬上限），{@code limit} 为 {@code null}、
+     * 非正数或超过硬上限时一律按硬上限处理。返回的是真实 key/value 快照，
+     * <b>面向进程内可信调用方</b>；暴露给管理平台必须经 center 做鉴权、分页与审计。
      *
      * @param cacheName 缓存名
-     * @param limit     最多返回多少条；{@code null} 或非正数表示不限制（全量拉取）
+     * @param limit     最多返回多少条；{@code null} 或非正数按硬上限处理
      * @return 条目快照列表；缓存不存在或未启用时返回空列表
      */
     List<CacheEntrySnapshot> listEntries(String cacheName, Integer limit);
 
     /**
-     * 读取缓存全部内容快照，全量返回、不分页。
+     * 读取缓存内容快照，默认按硬上限截断（与 {@link #listEntries(String, Integer)} 传入 {@code null} 等价）。
+     *
      * @param cacheName 缓存名
      * @return 条目快照列表；缓存不存在或未启用时返回空列表
      */

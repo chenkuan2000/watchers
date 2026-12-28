@@ -138,14 +138,28 @@ public abstract class AbstractCacheProxy {
     public abstract void cleanUp();
 
     /**
-     * 注册镜像，开启双写
+     * 注册镜像，开启双写（与 {@link #stopSync()} 互斥，保证 sync 与 mirror 的赋值原子可见）
      */
-    public void startSync(CacheMirror<Object, Object> mirror) {
+    public synchronized void startSync(CacheMirror<Object, Object> mirror) {
         this.mirror = Objects.requireNonNull(mirror, "mirror must not be null");
         this.sync = true;
     }
 
-    public void stopSync() {
+    public synchronized void stopSync() {
+        this.sync = false;
+        this.mirror = null;
+    }
+
+    /**
+     * 带 owner 校验的摘除：仅当当前挂上的镜像就是 {@code expected} 时才摘除。
+     * <p>
+     * 失败任务回滚只应摘掉自己挂上的双写；若当前镜像已属于其他任务（或未挂镜像），
+     * 本调用为空操作，避免误伤在途任务。{@code expected == null} 同样无动作。
+     */
+    public synchronized void stopSync(CacheMirror<Object, Object> expected) {
+        if (expected == null || this.mirror != expected) {
+            return;
+        }
         this.sync = false;
         this.mirror = null;
     }
@@ -179,6 +193,28 @@ public abstract class AbstractCacheProxy {
         } finally {
             switchLock.readLock().unlock();
         }
+    }
+
+    /**
+     * 持切换屏障读锁执行可抛受检异常的动作（带 loader 的读取路径使用）。
+     * 与 {@link #runWrite(Supplier)} 同为读锁，读之间完全并行，仅切换临界区（写锁）短暂互斥；
+     * 受检异常（如 Guava 的 {@link java.util.concurrent.ExecutionException}）原样透传，不做包装。
+     */
+    protected <T, E extends Exception> T runWriteChecked(CheckedSupplier<T, E> action) throws E {
+        switchLock.readLock().lock();
+        try {
+            return action.get();
+        } finally {
+            switchLock.readLock().unlock();
+        }
+    }
+
+    /**
+     * 可抛受检异常的供给函数
+     */
+    @FunctionalInterface
+    public interface CheckedSupplier<T, E extends Exception> {
+        T get() throws E;
     }
 
     /**

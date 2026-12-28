@@ -2,6 +2,7 @@ package com.chenkuan.watchers;
 
 import com.chenkuan.watchers.copy.mirror.Guava23CacheMirror;
 import com.chenkuan.watchers.factory.CacheMirrorFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 /**
@@ -12,7 +13,14 @@ import org.springframework.beans.factory.InitializingBean;
  *
  * @author chenkuan
  */
-public class Guava23CacheMirrorRegistrar implements InitializingBean {
+public class Guava23CacheMirrorRegistrar implements InitializingBean, DisposableBean {
+
+    private final CacheMirrorFactory.MirrorCreator creator = Guava23CacheMirror::new;
+
+    @Override
+    public void destroy() {
+        CacheMirrorFactory.unregister(Guava23CacheProxy.class, creator);
+    }
 
     @Override
     public void afterPropertiesSet() {
@@ -23,6 +31,6 @@ public class Guava23CacheMirrorRegistrar implements InitializingBean {
      * 注册镜像创建器。非 Spring 场景（如测试）可直接调用
      */
     public void register() {
-        CacheMirrorFactory.register(Guava23CacheProxy.class, Guava23CacheMirror::new);
+        CacheMirrorFactory.register(Guava23CacheProxy.class, creator);
     }
 }

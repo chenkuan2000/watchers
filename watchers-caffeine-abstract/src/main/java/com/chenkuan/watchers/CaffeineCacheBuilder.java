@@ -5,6 +5,7 @@ import com.chenkuan.watchers.factory.CacheExampleBuilderFactory;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 import java.time.Duration;
@@ -20,7 +21,7 @@ import java.time.Duration;
  *
  * @author chenkuan
  **/
-public abstract class CaffeineCacheBuilder implements CacheExampleBuilder, InitializingBean {
+public abstract class CaffeineCacheBuilder implements CacheExampleBuilder, InitializingBean, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(CaffeineCacheBuilder.class);
 
@@ -30,8 +31,18 @@ public abstract class CaffeineCacheBuilder implements CacheExampleBuilder, Initi
     }
 
     @Override
+    public void destroy() {
+        unregister();
+    }
+
+    @Override
     public void register() {
         CacheExampleBuilderFactory.register(AbstractCaffeineCacheProxy.class, this);
+    }
+
+    @Override
+    public void unregister() {
+        CacheExampleBuilderFactory.unregister(AbstractCaffeineCacheProxy.class, this);
     }
 
     @Override

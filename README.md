@@ -74,12 +74,13 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 
 **执行模型**：
 
-- 无需拷贝存量、也无需等待预热窗口的任务（`NONE`、零窗口退化后的纯切换）在**调用线程直接完成**，
-  提交即终态；
-- 需要拷贝存量或等待窗口的任务放入**单线程池**串行执行（避免多个热替换并发互相干扰），
-  线程池固定 1 个线程、队列容量 20，最多允许 20 个在途（执行中 + 排队中）任务，
+- **所有替换任务统一进入单线程池异步串行执行**（提交即返回，执行在后台线程），
+  包括 `NONE`、零窗口 `INCREMENTAL` 等轻量切换——提交顺序 = 执行顺序 = 切换顺序，
+  不存在轻量任务插队覆盖在途长任务结果的问题；
+- 线程池固定 1 个线程、队列容量 20，最多允许 20 个在途（执行中 + 排队中）任务，
   **超出直接抛 `RejectedExecutionException` 拒绝**，该任务标记为 `FAILED` 并记录原因，不静默排队、不丢弃；
-- 容器关闭时（`DisposableBean#destroy`）执行器关闭，排队中的任务逐个标记 `FAILED` 并记录日志，不静默消失。
+- 容器关闭时（`DisposableBean#destroy`）执行器关闭，排队中的任务逐个标记 `FAILED` 并记录日志，不静默消失；
+- 失败清理带**镜像 owner 校验**：只摘自己挂上的双写，不影响其他任务。
 
 `SyncTaskInfo` 是活视图，每次读取都基于内部任务的**不可变状态快照**（状态、开始/结束时间、失败原因
 一次性发布），因此任意时刻查询都不会看到「RUNNING + startTime==0」或「SUCCESS + finishTime==0」这样的撕裂状态。
@@ -93,7 +94,7 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 | `INCREMENTAL` | 是 | 否 | 是 | 否 | 只收窗口期内新写入的数据；零窗口不退化，按同一流程立即收尾 |
 | `FULL` | 是 | 是 | 是 | 否 | 存量 + 增量；**唯一保留零窗口退化的模式**（窗口 0 → `SNAPSHOT`） |
 | `REALTIME` | 是 | 是 | 是 | 是 | 临时缓冲 + 两次回放，全程不加锁；拷贝期业务写只进缓冲，回放按停留时长算剩余 TTL，过期即失效；不做额外驱逐 |
-| `REALTIME_CONSISTENT` | 是 | 是 | 是 | 是 | 在 `REALTIME` 基础上，拷贝与首次回放（含三重写交接）持有切换写锁，与业务写互斥；窗口等待不持锁；靠 TTL 对齐自然过期，不做额外驱逐 |
+| `REALTIME_CONSISTENT` | 是 | 是 | 是 | 是 | 在 `REALTIME` 基础上，仅「拷贝 + 首次回放 + 三重写交接」持有切换写锁，与业务写互斥；**关键交接阶段一致，非端到端强一致**：窗口等待与收尾回放不持锁，最终一致；靠 TTL 对齐自然过期，不做额外驱逐 |
 
 > `FULL` 的拷贝采用 `putIfAbsent`（不覆盖语义，双写先于拷贝开启）；`REALTIME` 系列拷贝期业务写只进临时缓冲，
 > 拷贝完成后回放，因此不会出现旧值覆盖新值。回放中已过期的条目对新实例执行失效（而不是跳过），避免拷贝的旧值残留。
@@ -104,6 +105,14 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 > 同一 key 的并发写入镜像回调顺序不保证。需要消除该阶段乱序、且能接受拷贝期短暂阻塞业务写时，使用 `REALTIME_CONSISTENT`。
 > 临时缓冲中停留超过 TTL 的条目只做一次判断（过期即失效），短 TTL 场景不适合使用 `REALTIME` 系列；
 > TTL 基线取自旧缓存配置策略（3.x 按 `Policy.FixedExpiration` 精确计算；2.x 不计算 TTL，回放按新配置 TTL 计时）。
+
+> **`REALTIME_CONSISTENT` 的契约边界**（命名沿袭，**不是端到端强一致**）：
+> - 保证：拷贝 + 首次回放 + 三重写交接阶段与业务写互斥；最终一致；失败时旧缓存继续服务（摘双写、丢弃新实例与缓冲），不存在半切换状态；
+> - 不保证：预热窗口内同 key 写入顺序、收尾第二次回放与业务直写之间的顺序、短 TTL 条目在缓冲内的存活精度。
+>
+> **带 loader 的读取路径**（Caffeine 的 `get(key, loader)` / `getAll(keys, loader)`、Guava 的 `get(key, Callable)`）：
+> 整个「查缓存 + 执行 loader + 镜像回填」持切换屏障读锁，与切换临界区互斥，防止旧 loader 在切换后回填镜像。
+> 读锁之间完全并行；loader 执行期间切换请求排队等待。**loader 回调内不得再调用本代理的写方法**（嵌套读锁 + 排队写者有死锁风险）。
 
 同步流程用**模板方法 + 工厂**实现：`AbstractSyncTemplate` 定义固定骨架
 （开双写/捕获 → 拷贝存量 → 等预热窗口 → 收尾回放），四个钩子默认空实现；
@@ -120,10 +129,11 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 | `IncrementalSyncTemplate` | 开双写 | super | 等待 | super |
 | `FullSyncTemplate` | 开双写 | 拷贝 | 等待 | super |
 | `RealtimeSyncTemplate` | 开捕获 | 拷贝 + 首刷 + 交接三重写 | 等待 | 二刷 |
-| `RealtimeConsistentSyncTemplate` | super | 持切换写锁执行父类拷贝/首刷/交接 | super | super |
+| `RealtimeConsistentSyncTemplate` | 开捕获 | 持切换写锁执行拷贝/首刷/交接三重写 | 等待 | 二刷 |
 
-`RealtimeConsistentSyncTemplate` 继承 `RealtimeSyncTemplate`，只把拷贝步骤（含首次回放与三重写交接）
-包进代理的切换写锁临界区，其余步骤交回父类。
+`RealtimeConsistentSyncTemplate` 直接继承 `AbstractSyncTemplate`，四个钩子全部显式重写：
+捕获、等待、收尾与 `RealtimeSyncTemplate` 相同，仅把拷贝（含首次回放与三重写交接）包进代理的切换写锁临界区。
+两个模板均只回放两次（首刷 + 收尾二刷）；`enableTripleWrite()` 仅为显式语义标记，不执行回放，与探针校验口径一致。
 
 摘除双写与替换实例是所有模式共有的收尾动作，写在骨架里而非钩子：
 摘双写、切实例、重建监控在代理的同一个切换临界区内原子完成（成功路径），
@@ -133,7 +143,7 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 `syncWindow` 是新旧缓存的并行（双写）时长。**未传即为 0**（底层不设默认窗口），**为 0 时不存在并行期**：
 
 - `FULL` + 窗口 0 → `SNAPSHOT`（唯一的零窗口退化）
-- `INCREMENTAL` + 窗口 0 → 不退化，开双写后立即收尾（无拷贝、无等待，在调用线程直接完成）
+- `INCREMENTAL` + 窗口 0 → 不退化，开双写后立即收尾（无拷贝、无等待，仍在同步线程池中异步执行）
 - `REALTIME` / `REALTIME_CONSISTENT` + 窗口 0 → 不退化，仍走完整流程（捕获 → 拷贝 → 首刷 → 交接 → 二刷）
 
 退化在任务执行的**数据预处理阶段**一次性定稿（`CacheCampUtils.init`）并回写 `CacheCamp`，
@@ -141,11 +151,13 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 
 `CacheConfig` 新增 `cacheType`（`caffeine` / `guava`）与 `cacheVersion`（如 Caffeine `2`/`3`、Guava `21`/`23`）：
 由后端从原缓存代理（编译期绑定版本）填充并**强制覆盖**，前端传入无效；`getConfig` / `listConfigs` 返回的配置同样带这两个真实值。
+`CacheConfig` 是可变 POJO，所有出入口（`cacheReplace` 入参、`createCacheInstance`、`getConfig` / `listConfigs` / `getSnapshot` 返回值）
+均做防御拷贝：不修改调用方传入对象，返回值是快照、修改不影响运行中的缓存。
 
 职责划分：
 
 - `CacheCamp`：只存数据
-- `CacheCampUtils`：初始化实例、预处理模式、创建镜像、判定是否需要入池
+- `CacheCampUtils`：初始化实例、预处理模式、创建镜像
 - `AbstractSyncTemplate` 及 6 个子类：流程编排，决定每一步做不做
 - `SyncTemplateFactory`：模式 → 模板实现的映射，并校验枚举与模板一致
 - `AbstractCacheMirror`：提供原子操作（拷贝、双写、等待、替换），不判断模式
@@ -168,6 +180,15 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 - **缓存不存在**：写操作（add/addAll/invalidate/invalidateAll/clearCache/cleanUp）为空操作，不抛异常；
   查询返回空数据；`cacheReplace` 对不存在的缓存会生成 FAILED 任务并记录原因。
 - **开关关闭**：Bean（`WatchersManager`）始终存在，所有方法返回空数据/空操作。
+- **条目读取上限**：`listEntries` / `listKeys` 单次最多返回 `10_000` 条（硬上限），
+  `limit` 为 `null`、非正数或超限均按硬上限收敛（不再表示「不限制」）。
+  返回真实 key/value 快照，**面向进程内可信调用方**；暴露给管理平台必须经 center 鉴权、分页与审计。
+- **版本识别**：依赖缓存库的特征类判定（Caffeine 2.x `UnsafeAccess` / 3.x `Policy$FixedRefresh`、
+  Guava 23 `FluentFuture`）；Guava 21 以 `FluentFuture` 为缺席特征类，版本判定不再依赖注册顺序。
+  升级缓存库大版本前请先跑版本矩阵测试，marker 失效时 `@Watch` 按 fail-open 回退原缓存并告警。
+- **工厂注册表**：`CacheProxyFactory` / `CacheMirrorFactory` / `WatchersBuilderFactory` / `CacheExampleBuilderFactory`
+  为 JVM 级静态状态；注册幂等（同类覆盖不追加），各版本 Bean 在容器关闭时带 owner 校验注销。
+  同一 JVM 同时运行多个**不同缓存版本**的应用不受支持（类路径本身互斥）。
 
 ## 环境支持
 

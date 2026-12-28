@@ -25,12 +25,6 @@ public class SyncTask {
     private final String id;
     private final CacheCamp cacheCamp;
 
-    /**
-     * 是否需要进入线程池执行（含拷贝存量或等待窗口）。
-     * 构造时依据请求的模式与窗口一次性判定，后续不再变化
-     */
-    private final boolean pooled;
-
     private final long createTime;
 
     /**
@@ -46,7 +40,6 @@ public class SyncTask {
     public SyncTask(CacheCamp cacheCamp) {
         this.id = UUID.randomUUID().toString().replace("-", "");
         this.cacheCamp = cacheCamp;
-        this.pooled = CacheCampUtils.requiresPool(cacheCamp);
         this.createTime = System.currentTimeMillis();
         this.snapshot = new Snapshot(SyncTaskStatus.WAITING, 0L, 0L, null);
     }
@@ -61,13 +54,6 @@ public class SyncTask {
 
     public long getCreateTime() {
         return createTime;
-    }
-
-    /**
-     * 该任务是否必须进入线程池执行
-     */
-    public boolean isPooled() {
-        return pooled;
     }
 
     /**
@@ -130,7 +116,8 @@ public class SyncTask {
     }
 
     /**
-     * 失败回滚：摘除旧代理上的双写。init 失败时 oldProxy 可能为 null，
+     * 失败回滚：摘除旧代理上的双写，只摘本任务挂上的那一个镜像（owner 校验），
+     * 避免误伤其他任务。init 失败时 oldProxy / mirror 可能为 null，
      * 且清理自身的异常不能覆盖原始异常
      */
     private void abortMirror() {
@@ -138,7 +125,8 @@ public class SyncTask {
             if (cacheCamp == null || cacheCamp.getOldProxy() == null) {
                 return;
             }
-            cacheCamp.getOldProxy().stopSync();
+            AbstractCacheMirror current = this.mirror;
+            cacheCamp.getOldProxy().stopSync(current);
         } catch (RuntimeException e) {
             log.warn("清理双写失败 id={}", id, e);
         }

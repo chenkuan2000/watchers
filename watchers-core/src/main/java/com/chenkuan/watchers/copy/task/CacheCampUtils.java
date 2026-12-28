@@ -72,18 +72,6 @@ public final class CacheCampUtils {
     }
 
     /**
-     * 该同步任务是否需要进入线程池执行。
-     * <p>
-     * 只有「拷贝存量」与「等待预热窗口」是耗时步骤，需要入池；
-     * 其余情况（NONE 或零窗口退化后的纯切换）没有耗时操作，可在调用线程直接完成。
-     */
-    public static boolean requiresPool(CacheCamp cacheCamp) {
-        Objects.requireNonNull(cacheCamp, "cacheCamp must not be null");
-        CacheSyncMode resolved = resolveMode(cacheCamp);
-        return resolved.isNeedCopySnapshot() || hasSyncWindow(cacheCamp.getSyncWindow());
-    }
-
-    /**
      * 解析实际生效的模式：窗口为 0（或 null/负数）时仅 FULL 退化为 SNAPSHOT；
      * 其余模式不退化，按同一流程执行（INCREMENTAL 开双写后立即收尾，
      * REALTIME 系列靠临时缓冲保证拷贝期一致）。

@@ -87,10 +87,11 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
     }
 
     /**
-     * 摘除双写。无论同步成败都要执行，避免旧代理一直往新实例写
+     * 摘除双写（带 owner 校验：只摘本镜像挂上的双写）。
+     * 无论同步成败都要执行，避免旧代理一直往新实例写
      */
     public void stopDualWrite() {
-        cacheCamp.getOldProxy().stopSync();
+        cacheCamp.getOldProxy().stopSync(this);
     }
 
     /**
@@ -164,11 +165,13 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
     }
 
     /**
-     * 交接为三重写：先把缓冲残余回放干净（首次回放后写行为自动进入三重写），
-     * 之后业务写同时落旧缓存（代理本身）、新实例与临时缓冲
+     * 交接为三重写的显式标记。三重写状态由 {@code replayCount > 0} 派生：
+     * 首次 flushBuffer 完成后业务写自动进入三重写，本方法不执行任何回放。
+     * 首次回放由模板显式编排（copyEntries → flushBuffer → enableTripleWrite），
+     * 若在此处再做一次 flush，真实镜像会比模板/探针多回放一次，破坏「两次回放」契约。
      */
     public void enableTripleWrite() {
-        flushBuffer();
+        // 仅为显式语义保留：三重写由首次回放后的 replayCount 自动生效，这里不再 flush
     }
 
     /**

@@ -39,6 +39,19 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- 回归测试：镜像 owner 校验 / 回放语义 / 配置拷贝 / 条目上限 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>1.7.30</version>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
 

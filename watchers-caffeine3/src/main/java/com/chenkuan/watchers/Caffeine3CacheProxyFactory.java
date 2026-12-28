@@ -2,6 +2,7 @@ package com.chenkuan.watchers;
 
 import com.chenkuan.watchers.factory.CacheProxyFactory;
 import com.github.benmanes.caffeine.cache.Cache;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 /**
@@ -13,7 +14,7 @@ import org.springframework.beans.factory.InitializingBean;
  *
  * @author chenkuan
  */
-public class Caffeine3CacheProxyFactory implements CacheProxyFactory.ProxyCreator, InitializingBean {
+public class Caffeine3CacheProxyFactory implements CacheProxyFactory.ProxyCreator, InitializingBean, DisposableBean {
 
     /**
      * Caffeine 3.x 独有的版本特征类
@@ -30,6 +31,11 @@ public class Caffeine3CacheProxyFactory implements CacheProxyFactory.ProxyCreato
      */
     public void register() {
         CacheProxyFactory.register(this);
+    }
+
+    @Override
+    public void destroy() {
+        CacheProxyFactory.unregister(this);
     }
 
     @Override

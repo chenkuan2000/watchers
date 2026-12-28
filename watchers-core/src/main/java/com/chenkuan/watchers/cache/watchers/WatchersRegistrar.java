@@ -122,7 +122,9 @@ public class WatchersRegistrar implements ApplicationContextAware, ApplicationLi
             return false;
         }
 
-        Watchers watchers = watchersBuilder.buildWatchers(beanName, cacheBean, cacheConfig);
+        // 传入拷贝：builder 会回填 cacheType / cacheVersion，不能修改调用方持有的配置对象
+        Watchers watchers = watchersBuilder.buildWatchers(beanName, cacheBean,
+                cacheConfig == null ? null : cacheConfig.copy());
         watchersFactory.registerCacheWatchers(beanName, watchers);
         return true;
     }
@@ -191,16 +193,18 @@ public class WatchersRegistrar implements ApplicationContextAware, ApplicationLi
         if (cacheExampleBuilder == null) {
             throw new IllegalArgumentException("缓存不存在" + cacheName);
         }
+        //入口防御拷贝：不修改调用方传入的配置对象
+        CacheConfig effectiveConfig = cacheConfig.copy();
         //类型与版本由后端从原缓存代理强制覆盖，前端传入无效（各代理装配时即确定，直接返回常量）
-        cacheConfig.setCacheType(cacheProxy.cacheType());
-        cacheConfig.setCacheVersion(cacheProxy.cacheVersion());
-        if (cacheConfig.getRecordStats() == null) {
+        effectiveConfig.setCacheType(cacheProxy.cacheType());
+        effectiveConfig.setCacheVersion(cacheProxy.cacheVersion());
+        if (effectiveConfig.getRecordStats() == null) {
             //各版本代理在装配时已确定类型，直接用自身 API 回答，不做跨版本反射嗅探
-            cacheConfig.setRecordStats(cacheProxy.isRecordingStats());
+            effectiveConfig.setRecordStats(cacheProxy.isRecordingStats());
         }
         return perKeyTtl
-                ? cacheExampleBuilder.buildCacheWithPerKeyTtl(cacheConfig)
-                : cacheExampleBuilder.buildCache(cacheConfig);
+                ? cacheExampleBuilder.buildCacheWithPerKeyTtl(effectiveConfig)
+                : cacheExampleBuilder.buildCache(effectiveConfig);
     }
 
     public void replaceCache(String cacheName, CacheConfig cacheConfig, Object newCache) {

@@ -3,6 +3,7 @@ package com.chenkuan.watchers;
 import com.chenkuan.watchers.builder.CacheExampleBuilder;
 import com.chenkuan.watchers.factory.CacheExampleBuilderFactory;
 import com.google.common.cache.CacheBuilder;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 
 import java.util.concurrent.TimeUnit;
@@ -13,7 +14,7 @@ import java.util.concurrent.TimeUnit;
  *
  * @author chenkuan
  **/
-public class GuavaCacheBuilder implements CacheExampleBuilder, InitializingBean {
+public class GuavaCacheBuilder implements CacheExampleBuilder, InitializingBean, DisposableBean {
 
     @Override
     public void afterPropertiesSet() {
@@ -21,8 +22,18 @@ public class GuavaCacheBuilder implements CacheExampleBuilder, InitializingBean 
     }
 
     @Override
+    public void destroy() {
+        unregister();
+    }
+
+    @Override
     public void register() {
         CacheExampleBuilderFactory.register(AbstractGuavaCacheProxy.class, this);
+    }
+
+    @Override
+    public void unregister() {
+        CacheExampleBuilderFactory.unregister(AbstractGuavaCacheProxy.class, this);
     }
 
     @Override
