@@ -41,7 +41,7 @@ private WatchersClient watchersClient;
 
 ### 使用方式
 
-业务项目只引 starter 一个坐标（框架聚合依赖由 starter 以 compile 带入，**不要直接依赖 `watchers-core`**）：
+业务项目只引 starter 一个坐标
 
 ```xml
 <dependency>
