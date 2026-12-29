@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 缓存镜像：持有新旧实例，提供同步所需的原子操作（拷贝、双写、等待、替换），
@@ -38,8 +39,12 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
     /**
      * 临时缓冲已回放的次数：仅 REALTIME 系列使用。
      * 0 表示拷贝期（业务写只登记缓冲），&gt; 0 表示已完成交接、进入三重写期。
+     * <p>
+     * 用 {@link AtomicInteger} 而非 {@code volatile int}：{@code ++} / {@code --}
+     * 是读-改-写复合操作，volatile 无法保证原子性（Sonar 也会报 Non-atomic operation
+     * on volatile field）；所有变更必须通过 {@code incrementAndGet()} / {@code set()} 完成。
      */
-    private volatile int replayCount;
+    private final AtomicInteger replayCount = new AtomicInteger();
 
     /**
      * 临时缓冲的内部锁：只保护缓冲 Map 的复合操作，不包裹缓存读写
@@ -74,7 +79,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
      * 开启双写：把旧实例的新写入直接同步到新实例
      */
     public void startDualWrite() {
-        replayCount = 0;
+        replayCount.set(0);
         cacheCamp.getOldProxy().startSync(this);
     }
 
@@ -83,7 +88,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
      * 不直写新实例。REALTIME 系列拷贝期使用
      */
     public void startCapture() {
-        replayCount = 0;
+        replayCount.set(0);
         cacheCamp.getOldProxy().startSync(this);
     }
 
@@ -129,7 +134,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
         boolean clear;
         synchronized (bufferLock) {
             if (buffer.isEmpty() && !pendingClear) {
-                replayCount++;
+                replayCount.incrementAndGet();
                 return;
             }
             snapshot = new HashMap<>(buffer);
@@ -162,11 +167,11 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
                 putToNewWithTtl(entry.getKey(), write.value, remaining);
             }
         }
-        replayCount++;
+        replayCount.incrementAndGet();
     }
 
     /**
-     * 交接为三重写的显式标记。三重写状态由 {@code replayCount > 0} 派生：
+     * 交接为三重写的显式标记。三重写状态由 {@code replayCount.get() > 0} 派生：
      * 首次 flushBuffer 完成后业务写自动进入三重写，本方法不执行任何回放。
      * 首次回放由模板显式编排（copyEntries → flushBuffer → enableTripleWrite），
      * 若在此处再做一次 flush，真实镜像会比模板/探针多回放一次，破坏「两次回放」契约。
@@ -184,7 +189,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
             buffer.clear();
             pendingClear = false;
         }
-        replayCount = 0;
+        replayCount.set(0);
     }
 
     /**
@@ -209,7 +214,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
             putToNew(key, value);
             return;
         }
-        if (replayCount == 0) {
+        if (replayCount.get() == 0) {
             record(key, value);
             return;
         }
@@ -230,7 +235,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
             invalidateNew(key);
             return;
         }
-        if (replayCount == 0) {
+        if (replayCount.get() == 0) {
             record(key, null);
             return;
         }
@@ -251,7 +256,7 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
             invalidateAllNew();
             return;
         }
-        if (replayCount == 0) {
+        if (replayCount.get() == 0) {
             recordClear();
             return;
         }

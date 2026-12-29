@@ -133,9 +133,7 @@ public abstract class AbstractCaffeineCacheMirror extends AbstractCacheMirror {
      */
     protected void setNewTtl(Object key, long remainingMillis) {
         Optional<Policy.VarExpiration<Object, Object>> variable = newCache.policy().expireVariably();
-        if (variable.isPresent()) {
-            variable.get().setExpiresAfter(key, remainingMillis, TimeUnit.MILLISECONDS);
-        }
+        variable.ifPresent(objectObjectVarExpiration -> objectObjectVarExpiration.setExpiresAfter(key, remainingMillis, TimeUnit.MILLISECONDS));
     }
 
     /**
@@ -164,7 +162,7 @@ public abstract class AbstractCaffeineCacheMirror extends AbstractCacheMirror {
     }
 
     @Override
-    protected void putAllToNew(Map<? extends Object, ? extends Object> map) {
+    protected void putAllToNew(Map<?, ?> map) {
         newCache.putAll(map);
     }
 
