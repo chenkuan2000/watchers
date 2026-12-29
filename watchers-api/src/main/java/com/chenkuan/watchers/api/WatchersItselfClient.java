@@ -15,7 +15,7 @@ import java.util.List;
  *
  * @author kuan
  */
-public interface WatchersItselfClient {
+public interface WatchersItselfClient extends WatchersItselfClientEnable {
 
     /**
      * 以指定模式异步热替换缓存实例。未指定窗口即为 0，无双写并行期；

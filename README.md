@@ -98,8 +98,10 @@ starter 已聚合 `spring-boot-starter-aop` 与 `spring-boot-autoconfigure`，�
 
 > `FULL` 的拷贝采用 `putIfAbsent`（不覆盖语义，双写先于拷贝开启）；`REALTIME` 系列拷贝期业务写只进临时缓冲，
 > 拷贝完成后回放，因此不会出现旧值覆盖新值。回放中已过期的条目对新实例执行失效（而不是跳过），避免拷贝的旧值残留。
-> `CacheSyncMode` 上的行为参数（`isNeedDualWrite` / `isNeedCopySnapshot` / `isNeedAwaitWindow` / `isPreserveTtl` / `isExclusiveCopy`）
-> 是行为的单一事实来源；`SyncTemplateFactory` 在静态初始化时用探针镜像校验模板实际行为与枚举参数一致，不一致直接 fail-fast。
+> `CacheSyncMode` 只作为对外契约枚举保留模式常量；行为参数（`isNeedDualWrite` / `isNeedCopySnapshot` /
+> `isNeedAwaitWindow` / `isPreserveTtl` / `isExclusiveCopy`）与零窗口退化规则由实现层的
+> `com.chenkuan.watchers.copy.SyncModeSpec` 维护，是同步行为的单一事实来源；
+> `SyncTemplateFactory` 在静态初始化时用探针镜像校验模板实际行为与 `SyncModeSpec` 参数一致，不一致直接 fail-fast。
 
 > **设计如此的并发限制（`REALTIME`，不加锁）**：回放与清空缓冲、回放与三重写之间不是原子的，存在丢写/旧值覆盖新值的窗口；
 > 同一 key 的并发写入镜像回调顺序不保证。需要消除该阶段乱序、且能接受拷贝期短暂阻塞业务写时，使用 `REALTIME_CONSISTENT`。

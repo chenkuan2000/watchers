@@ -3,6 +3,7 @@ package com.chenkuan.watchers.copy.task;
 import com.chenkuan.watchers.AbstractCacheProxy;
 import com.chenkuan.watchers.CacheSyncMode;
 import com.chenkuan.watchers.cache.watchers.WatchersRegistrar;
+import com.chenkuan.watchers.copy.SyncModeSpec;
 import com.chenkuan.watchers.copy.mirror.AbstractCacheMirror;
 import com.chenkuan.watchers.factory.CacheMirrorFactory;
 
@@ -47,7 +48,8 @@ public final class CacheCampUtils {
         cacheCamp.setOldProxy(oldProxy);
         //保留 TTL 的模式要求新实例具备按 key TTL 能力（Caffeine 3.x 以 Expiry 构建；2.x/Guava 回退普通构建）
         cacheCamp.setNewCache(registrar.createCacheInstance(
-                cacheCamp.getCacheName(), cacheCamp.getNewConfig(), cacheCamp.getMode().isPreserveTtl()));
+                cacheCamp.getCacheName(), cacheCamp.getNewConfig(),
+                SyncModeSpec.of(cacheCamp.getMode()).isPreserveTtl()));
         cacheCamp.setOldCache(oldProxy.getExample());
     }
 
@@ -78,7 +80,7 @@ public final class CacheCampUtils {
      */
     private static CacheSyncMode resolveMode(CacheCamp cacheCamp) {
         CacheSyncMode mode = Objects.requireNonNull(cacheCamp.getMode(), "sync mode must not be null");
-        return mode.resolve(hasSyncWindow(cacheCamp.getSyncWindow()));
+        return SyncModeSpec.resolve(mode, hasSyncWindow(cacheCamp.getSyncWindow()));
     }
 
     /**

@@ -17,7 +17,7 @@ import java.util.Set;
  *
  * @author kuan
  */
-public interface WatchersDashboardClient {
+public interface WatchersDashboardClient extends WatchersDashboardClientEnable {
 
     /**
      * 获取单个缓存的监控快照；不存在或未启用时返回 {@code null}。

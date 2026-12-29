@@ -1,42 +1,48 @@
 package com.chenkuan.watchers;
 
 /**
- * 缓存热替换同步模式。
+ * 缓存热替换的同步模式（对外契约枚举，只保留模式常量与面向使用方的说明）。
  * <p>
- * 每个模式自带行为参数（是否双写、是否拷贝存量、是否等窗口、是否保留 TTL、是否拷贝期加锁），
- * 并对应一个同步模板实现，由实现层的模板工厂按模式分发执行。
- * 枚举参数是行为的单一事实来源，模板工厂在静态初始化时校验两者一致。
+ * 每个模式的行为参数（是否双写、是否拷贝存量、是否等窗口、是否保留 TTL、是否拷贝期加锁）
+ * 与零窗口退化规则属于同步引擎的内部实现语义，维护在实现层的
+ * {@code com.chenkuan.watchers.copy.SyncModeSpec} 中，避免对外契约暴露内部执行细节。
  *
  * @author chenkuan
  */
 public enum CacheSyncMode {
 
     /**
-     * none，什么都不做，直接切换到新话暖场
+     * 什么都不做，直接切换到新缓存
      */
-    NONE(false, false, false, false, false, null),
+    NONE,
 
     /**
      * 快照模式：旧缓存条目拷贝到新缓存，无双写窗口期
-     * 1、拷贝（Caffeine3.x会同时迁移ttl）
-     * 2、切换
+     * <ol>
+     *   <li>拷贝（Caffeine 3.x 会同时迁移 TTL）</li>
+     *   <li>切换</li>
+     * </ol>
      */
-    SNAPSHOT(false, true, false, true, false, null),
+    SNAPSHOT,
 
     /**
      * 增量模式：窗口期双写，不拷贝旧缓存条目
-     * 1、开启双写
-     * 2、切换
+     * <ol>
+     *   <li>开启双写</li>
+     *   <li>切换</li>
+     * </ol>
      */
-    INCREMENTAL(true, false, true, false, false, null),
+    INCREMENTAL,
 
     /**
      * 全量模式：快照 + 增量，开启双写，并把旧缓存条目拷贝到新缓存（如果新的已经写入，旧的不会覆盖）
-     * 1、开启双写
-     * 2、拷贝
-     * 3、切换
+     * <ol>
+     *   <li>开启双写</li>
+     *   <li>拷贝</li>
+     *   <li>切换</li>
+     * </ol>
      */
-    FULL(true, true, true, false, false, SNAPSHOT),
+    FULL,
 
     /**
      * 实时：临时缓冲 + 两次回放，拷贝与双写期间数据保持一致，全程不加锁。
@@ -60,7 +66,7 @@ public enum CacheSyncMode {
      * <p>
      * 不做零窗口退化：窗口为 0 时仍走完整流程，拷贝期靠临时缓冲保证一致。
      */
-    REALTIME(true, true, true, true, false, null),
+    REALTIME,
 
     /**
      * 实时-关键交接阶段一致（<b>命名沿袭，非端到端强一致</b>）：在 {@link #REALTIME} 基础上，
@@ -78,103 +84,5 @@ public enum CacheSyncMode {
      * 不做额外的过期驱逐：靠 TTL 对齐让新旧实例自然同步过期
      * （Caffeine 3.x 拷贝时按 key 迁移剩余 TTL；2.x 与 Guava 不迁移，按新缓存 TTL 计时）。
      */
-    REALTIME_CONSISTENT(true, true, true, true, true, null);
-
-    /**
-     * 是否双写：把旧实例的新写入同步到新实例（REALTIME 系列在拷贝期先写临时缓冲）
-     */
-    private final boolean needDualWrite;
-
-    /**
-     * 是否拷贝存量：把旧实例当前的数据拷贝到新实例
-     */
-    private final boolean needCopySnapshot;
-
-    /**
-     * 是否等待预热窗口（窗口内保持双写）
-     */
-    private final boolean needAwaitWindow;
-
-    /**
-     * 拷贝时是否保留旧实例的剩余 TTL（不因拷贝重置写入时间而续期）。
-     * 仅 Caffeine 3.x 能真正落地；2.x 与 Guava 按新缓存完整 TTL 计时
-     */
-    private final boolean preserveTtl;
-
-    /**
-     * 拷贝与首次回放阶段是否持有切换写锁（与业务写互斥）
-     */
-    private final boolean exclusiveCopy;
-
-    /**
-     * 预热窗口为 0（无并行期）时退化成的模式；{@code null} 表示不退化，按同一流程执行。
-     * 当前仅 FULL → SNAPSHOT 保留退化
-     */
-    private final CacheSyncMode zeroWindowFallback;
-
-    CacheSyncMode(boolean needDualWrite,
-                  boolean needCopySnapshot,
-                  boolean needAwaitWindow,
-                  boolean preserveTtl,
-                  boolean exclusiveCopy,
-                  CacheSyncMode zeroWindowFallback) {
-        this.needDualWrite = needDualWrite;
-        this.needCopySnapshot = needCopySnapshot;
-        this.needAwaitWindow = needAwaitWindow;
-        this.preserveTtl = preserveTtl;
-        this.exclusiveCopy = exclusiveCopy;
-        this.zeroWindowFallback = zeroWindowFallback;
-    }
-
-    /**
-     * 是否需要把旧实例的新写入双写到新实例
-     */
-    public boolean isNeedDualWrite() {
-        return needDualWrite;
-    }
-
-    /**
-     * 是否需要拷贝旧实例当前的存量数据
-     */
-    public boolean isNeedCopySnapshot() {
-        return needCopySnapshot;
-    }
-
-    /**
-     * 是否需要等待预热窗口
-     */
-    public boolean isNeedAwaitWindow() {
-        return needAwaitWindow;
-    }
-
-    /**
-     * 拷贝时是否需要保留旧实例的剩余 TTL
-     */
-    public boolean isPreserveTtl() {
-        return preserveTtl;
-    }
-
-    /**
-     * 拷贝与首次回放阶段是否需要持有切换写锁
-     */
-    public boolean isExclusiveCopy() {
-        return exclusiveCopy;
-    }
-
-    /**
-     * 按预热窗口解析实际生效的模式。
-     * <p>
-     * 窗口为 0 时只有 {@link #FULL} 退化为 {@link #SNAPSHOT}；
-     * 其余模式不退化，按同一流程执行（INCREMENTAL 开双写后立即收尾，
-     * REALTIME 系列靠临时缓冲保证拷贝期一致）。
-     *
-     * @param hasSyncWindow 是否存在有效的预热窗口
-     * @return 实际生效的模式
-     */
-    public CacheSyncMode resolve(boolean hasSyncWindow) {
-        if (hasSyncWindow || zeroWindowFallback == null) {
-            return this;
-        }
-        return zeroWindowFallback;
-    }
+    REALTIME_CONSISTENT
 }

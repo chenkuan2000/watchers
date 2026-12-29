@@ -11,7 +11,7 @@ import java.util.Set;
  *
  * @author kuan
  */
-public interface WatchersCacheClient {
+public interface WatchersCacheClient extends WatchersCacheClientEnable {
 
     /**
      * 写入单个条目；key 已存在时覆盖。

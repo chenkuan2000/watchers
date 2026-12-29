@@ -1,5 +1,6 @@
 package com.chenkuan.watchers.copy.mirror;
 
+import com.chenkuan.watchers.copy.SyncModeSpec;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Policy;
 
@@ -58,7 +59,7 @@ public abstract class AbstractCaffeineCacheMirror extends AbstractCacheMirror {
         ConcurrentMap<Object, Object> liveView = oldCache.asMap();
         ConcurrentMap<Object, Object> target = newCache.asMap();
 
-        boolean preserveTtl = getMode().isPreserveTtl();
+        boolean preserveTtl = SyncModeSpec.of(getMode()).isPreserveTtl();
         boolean perKeyTtl = preserveTtl && hasPerKeyTtl(newCache);
         onCopyStart(preserveTtl, perKeyTtl);
         for (Map.Entry<Object, Object> entry : liveView.entrySet()) {

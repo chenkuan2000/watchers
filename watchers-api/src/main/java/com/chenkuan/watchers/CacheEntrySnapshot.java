@@ -1,11 +1,11 @@
 package com.chenkuan.watchers;
 
-import com.chenkuan.watchers.api.WatchersClient;
+import com.chenkuan.watchers.api.WatchersDashboardClient;
 
 /**
  * 缓存中一条数据的只读快照。
  * <p>
- * 用途是让使用方通过 {@link WatchersClient#listEntries(String)} 观察缓存内容，
+ * 用途是让使用方通过 {@link WatchersDashboardClient#listEntries(String)} 观察缓存内容，
  * 而不需要直接操作底层缓存实例 —— 后者会让使用方与具体缓存实现（Caffeine / Guava）耦合。
  * <p>
  * <b>关于过期时间</b>：{@code remainingTtlMillis} 依赖 Caffeine 的

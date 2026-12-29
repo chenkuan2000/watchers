@@ -35,13 +35,14 @@ public class CacheConfig {
 
     /**
      * 缓存实现类型（如 {@code caffeine} / {@code guava}）。
-     * 前端传入无效：热替换时由后端从原缓存代理探测并强制覆盖，仅用于展示与下游判断
+     * 由实现层从原缓存代理探测并强制覆盖，调用方传入的值不生效；
+     * 仅用于展示与下游判断
      */
     private String cacheType;
 
     /**
      * 缓存实现的大版本号（如 Caffeine 的 {@code 2} / {@code 3}，Guava 的 {@code 21} / {@code 23}）。
-     * 前端传入无效：热替换时由后端从原缓存代理探测并强制覆盖
+     * 由实现层从原缓存代理探测并强制覆盖，调用方传入的值不生效
      */
     private Integer cacheVersion;
 

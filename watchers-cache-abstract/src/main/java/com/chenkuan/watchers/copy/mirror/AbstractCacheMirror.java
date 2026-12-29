@@ -2,6 +2,7 @@ package com.chenkuan.watchers.copy.mirror;
 
 import com.chenkuan.watchers.CacheMirror;
 import com.chenkuan.watchers.CacheSyncMode;
+import com.chenkuan.watchers.copy.SyncModeSpec;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -198,8 +199,8 @@ public abstract class AbstractCacheMirror implements CacheMirror<Object, Object>
      * 是否启用临时缓冲：需要双写且需要保留 TTL 的模式（REALTIME 系列）
      */
     private boolean buffered() {
-        CacheSyncMode mode = cacheCamp.getMode();
-        return mode.isNeedDualWrite() && mode.isPreserveTtl();
+        SyncModeSpec spec = SyncModeSpec.of(cacheCamp.getMode());
+        return spec.isNeedDualWrite() && spec.isPreserveTtl();
     }
 
     @Override

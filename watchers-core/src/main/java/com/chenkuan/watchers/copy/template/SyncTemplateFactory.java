@@ -1,6 +1,7 @@
 package com.chenkuan.watchers.copy.template;
 
 import com.chenkuan.watchers.CacheSyncMode;
+import com.chenkuan.watchers.copy.SyncModeSpec;
 import com.chenkuan.watchers.copy.mirror.AbstractCacheMirror;
 
 import java.util.EnumMap;
@@ -63,10 +64,11 @@ public final class SyncTemplateFactory {
             }
             ProbeMirror probe = new ProbeMirror(mode);
             template.execute(probe);
-            check(mode, "dualWrite", mode.isNeedDualWrite(), probe.dualWrite || probe.capture);
-            check(mode, "copySnapshot", mode.isNeedCopySnapshot(), probe.copySnapshot);
-            check(mode, "awaitWindow", mode.isNeedAwaitWindow(), probe.awaitWindow);
-            check(mode, "exclusiveCopy", mode.isExclusiveCopy(), probe.exclusiveCopy);
+            SyncModeSpec spec = SyncModeSpec.of(mode);
+            check(mode, "dualWrite", spec.isNeedDualWrite(), probe.dualWrite || probe.capture);
+            check(mode, "copySnapshot", spec.isNeedCopySnapshot(), probe.copySnapshot);
+            check(mode, "awaitWindow", spec.isNeedAwaitWindow(), probe.awaitWindow);
+            check(mode, "exclusiveCopy", spec.isExclusiveCopy(), probe.exclusiveCopy);
             //捕获式双写（REALTIME 系列）必须交接三重写并回放两次
             if (probe.capture) {
                 if (!probe.tripleWrite || probe.flushCount != 2) {
@@ -79,11 +81,11 @@ public final class SyncTemplateFactory {
                         + "but its template uses buffer flush / triple write");
             }
             //「保留 TTL」由镜像侧按枚举参数执行，无模板步骤，只有需要拷贝存量的模式才可能有意义
-            if (!mode.isNeedCopySnapshot() && mode.isPreserveTtl()) {
+            if (!spec.isNeedCopySnapshot() && spec.isPreserveTtl()) {
                 throw new IllegalStateException("sync mode [" + mode + "] declares preserveTtl=true "
                         + "but does not copy snapshot");
             }
-            if (mode.isExclusiveCopy() && !mode.isNeedCopySnapshot()) {
+            if (spec.isExclusiveCopy() && !spec.isNeedCopySnapshot()) {
                 throw new IllegalStateException("sync mode [" + mode + "] declares exclusiveCopy=true "
                         + "but does not copy snapshot");
             }
